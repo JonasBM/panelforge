@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Overview — PanelForge{% endblock %}
+{% block content %}
+<h1>Overview</h1>
+<div class="cards">
+  <div class="card"><div class="num">{{ counts.books }}</div><div>Books</div></div>
+  <div class="card"><div class="num">{{ counts.converted }}</div><div>Converted</div></div>
+  <div class="card"><div class="num">{{ counts.discovered }}</div><div>Discovered</div></div>
+  <div class="card"><div class="num">{{ counts.queued }}</div><div>Queued</div></div>
+  <div class="card"><div class="num">{{ counts.active }}</div><div>Active</div></div>
+  <div class="card"><div class="num">{{ counts.failed }}</div><div>Failed</div></div>
+  <div class="card"><div class="num">{{ counts.review }}</div><div>Needs review</div></div>
+  <div class="card"><div class="num">{{ counts.missing }}</div><div>Source missing</div></div>
+</div>
+<div class="panel">
+  <h2>Active / queued jobs</h2>
+  <table><thead><tr><th>Job</th><th>Book</th><th>State</th><th>Stage</th><th>Progress</th><th>Started</th></tr></thead><tbody>
+  {% for j in active_jobs %}
+  <tr><td>{{ j.id }}</td><td><a href="/books/{{ j.book_id }}">{{ j.title or j.relative_path }}</a></td><td><span class="state state-{{ j.state }}">{{ j.state }}</span></td><td>{{ j.stage or '' }}</td><td>{{ (j.progress * 100)|round(0) }}%</td><td class="nowrap">{{ (j.started_at or j.created_at)|fmt_ts }}</td></tr>
+  {% else %}<tr><td colspan="6" class="muted">Nothing queued or active.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="row">
+  <div class="panel">
+    <h2>Automation</h2>
+    <p>Status: <strong>{{ 'enabled' if settings.automation_enabled else 'discovery only' }}</strong></p>
+    <p>Worker: <strong>{{ 'paused' if worker_paused else 'running' }}</strong></p>
+    <div class="actions">
+      {% if writable %}
+      <form method="post" action="/ui/scan"><button>Scan now</button></form>
+      <form method="post" action="/ui/queue/pause">
+        <input type="hidden" name="paused" value="{{ '0' if worker_paused else '1' }}">
+        <button>{{ 'Resume' if worker_paused else 'Pause' }} queue</button>
+      </form>
+      {% endif %}
+      <a class="button" href="/library">Browse library</a>
+      <a class="button" href="/review">Review pages</a>
+    </div>
+    {% if not writable %}<p class="muted">Write actions are disabled until PANELFORGE_AUTH_TOKEN is configured.</p>{% endif %}
+  </div>
+  <div class="panel">
+    <h2>Recent activity</h2>
+    <table>
+      <thead><tr><th>When</th><th>Event</th><th>Message</th></tr></thead>
+      <tbody>
+      {% for e in events %}
+        <tr><td class="nowrap">{{ e.created_at|fmt_ts }}</td><td><span class="state">{{ e.event }}</span></td><td>{{ e.message or '' }}</td></tr>
+      {% else %}
+        <tr><td colspan="3" class="muted">No activity yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

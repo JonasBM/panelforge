@@ -1,0 +1,11 @@
+{
+  "name": "panelforge-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node editor_check.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

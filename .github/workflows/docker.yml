@@ -1,0 +1,130 @@
+name: docker
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/jonasbm/panelforge
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: panelforge:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Generate synthetic test books
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install Pillow==13.0.0
+          python scripts/make_poc_fixtures.py
+
+      - name: Report environment
+        run: docker run --rm panelforge:ci doctor --json
+
+      - name: Non-root, CPU-limited conversion
+        run: |
+          mkdir -p /tmp/pf-out && chmod 777 /tmp/pf-out
+          docker run --rm --cpus=2 --memory=4g \
+            -v "$PWD/artifacts/poc:/data:ro" \
+            -v /tmp/pf-out:/output \
+            --user 1000:1000 \
+            panelforge:ci convert /data/PoC-Western.cbz \
+              --panels /data/PoC-Western.panels.json \
+              --output /output/PoC-Western.kfx
+          test -s /tmp/pf-out/PoC-Western.kfx
+
+      - name: Automatic detection in the image
+        run: |
+          docker run --rm --cpus=2 --memory=4g \
+            -v "$PWD/artifacts/poc:/data:ro" \
+            -v /tmp/pf-out:/output \
+            --user 1000:1000 \
+            panelforge:ci detect /data/PoC-Manga.cbz --detector kumiko \
+              --output /output/auto-panels.json --report /output/auto-report.json
+          test -s /tmp/pf-out/auto-panels.json
+          test -s /tmp/pf-out/auto-report.json
+
+      - name: Service smoke test
+        run: |
+          set -e
+          trap 'docker rm -f pf-service >/dev/null 2>&1 || true' EXIT
+          mkdir -p /tmp/pf-service/{config,output,metadata,work,input/manga}
+          cp artifacts/poc/PoC-Manga.cbz "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
+          touch -d '2 days ago' "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
+          chmod -R 777 /tmp/pf-service
+          docker run -d --name pf-service --cpus=2 --memory=4g             -p 127.0.0.1:18080:8080             -v /tmp/pf-service/config:/config             -v /tmp/pf-service/input:/input:ro             -v /tmp/pf-service/output:/output             -v /tmp/pf-service/metadata:/metadata             -v /tmp/pf-service/work:/work             --user 1000:1000             -e PANELFORGE_AUTH_TOKEN=ci             -e PANELFORGE_REVIEW_POLICY=warn             panelforge:ci
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:18080/health >/tmp/pf-health.json; then break; fi
+            sleep 1
+          done
+          python -c "import json; d=json.load(open('/tmp/pf-health.json')); assert d['database'] and d['worker_alive'] and d['scanner_alive'], d"
+          curl -sf -u u:ci http://127.0.0.1:18080/ >/dev/null
+          curl -sf -u u:ci -X POST http://127.0.0.1:18080/api/scan >/dev/null
+          sleep 2
+          BOOK=$(curl -sf -u u:ci http://127.0.0.1:18080/api/books | python -c "import json,sys; print(json.load(sys.stdin)['books'][0]['id'])")
+          curl -sf -u u:ci -X POST "http://127.0.0.1:18080/api/books/$BOOK/convert" >/dev/null
+          for i in $(seq 1 60); do
+            STATE=$(curl -sf -u u:ci "http://127.0.0.1:18080/api/books/$BOOK" | python -c "import json,sys; print(json.load(sys.stdin)['job_state'])")
+            case "$STATE" in completed|completed_with_warnings|failed) break;; esac
+            sleep 1
+          done
+          test "$STATE" = "completed" -o "$STATE" = "completed_with_warnings"
+          test -s "/tmp/pf-service/output/Test - Ch. 001.kfx"
+          test -s "/tmp/pf-service/metadata/manga/Test - Ch. 001/manifest.json"
+          docker logs pf-service >/tmp/pf-service.log 2>&1 || true
+          docker rm -f pf-service >/dev/null 2>&1 || true
+
+      - name: Container is not privileged and has no GPU
+        run: |
+          docker run --rm panelforge:ci doctor --json | tee /tmp/doctor.json
+          ! grep -qi "cuda" /tmp/doctor.json
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha

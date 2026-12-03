@@ -1,0 +1,849 @@
+"""SQLite schema, migrations and the persistent queue repository."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from ..errors import InputError
+from .settings import LibraryConfig
+
+ACTIVE_JOB_STATES = ("queued", "detecting", "exporting", "validating", "publishing")
+TERMINAL_JOB_STATES = (
+    "completed", "completed_with_warnings", "needs_review", "failed",
+    "cancelled", "interrupted",
+)
+BOOK_STATES = (
+    "discovered", "queued", "detecting", "exporting", "validating", "publishing",
+    "completed", "completed_with_warnings", "needs_review", "failed",
+    "cancelled", "interrupted", "outdated", "source_missing",
+)
+
+SCHEMA_V1 = """
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS libraries (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    default_direction TEXT NOT NULL DEFAULT 'rtl',
+    automation TEXT NOT NULL DEFAULT 'manual',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    automation_since_ns INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    library_id TEXT NOT NULL REFERENCES libraries(id),
+    relative_path TEXT NOT NULL,
+    source_size INTEGER NOT NULL,
+    source_mtime_ns INTEGER NOT NULL,
+    source_sha256 TEXT,
+    series TEXT,
+    volume TEXT,
+    chapter TEXT,
+    title TEXT,
+    direction TEXT NOT NULL DEFAULT 'ltr',
+    page_count INTEGER,
+    availability TEXT NOT NULL DEFAULT 'present',
+    job_state TEXT NOT NULL DEFAULT 'discovered',
+    review_required INTEGER NOT NULL DEFAULT 0,
+    review_reasons TEXT NOT NULL DEFAULT '[]',
+    output_relpath TEXT,
+    output_sha256 TEXT,
+    output_size INTEGER,
+    metadata_relpath TEXT,
+    detector_version TEXT,
+    exporter_version TEXT,
+    profile TEXT NOT NULL DEFAULT 'default',
+    error TEXT,
+    first_seen_ns INTEGER NOT NULL DEFAULT 0,
+    discovered_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(library_id, relative_path)
+);
+CREATE INDEX IF NOT EXISTS books_state_idx ON books(job_state);
+CREATE INDEX IF NOT EXISTS books_library_idx ON books(library_id);
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    state TEXT NOT NULL,
+    action TEXT NOT NULL DEFAULT 'convert',
+    stage TEXT,
+    priority INTEGER NOT NULL DEFAULT 0,
+    profile TEXT NOT NULL DEFAULT 'default',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 3,
+    progress REAL NOT NULL DEFAULT 0,
+    message TEXT,
+    error TEXT,
+    cancel_requested INTEGER NOT NULL DEFAULT 0,
+    worker TEXT,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_active_unique ON jobs(book_id)
+    WHERE state IN ('queued','detecting','exporting','validating','publishing');
+CREATE INDEX IF NOT EXISTS jobs_state_idx ON jobs(state);
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,
+    job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+    level TEXT NOT NULL DEFAULT 'info',
+    event TEXT NOT NULL,
+    message TEXT,
+    data TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_created_idx ON events(created_at);
+CREATE TABLE IF NOT EXISTS app_state (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1)]
+
+
+def utcnow() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, separators=(",", ":"), default=str)
+
+
+class Database:
+    def __init__(self, path: Path | str) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path, timeout=30.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=30000")
+        return conn
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        conn = self.connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+
+    def migrate(self) -> int:
+        conn = self.connect()
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations "
+                "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+            )
+            current = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()[0]
+            for version, sql in MIGRATIONS:
+                if version <= current:
+                    continue
+                # executescript manages its own transaction boundary. The DDL is
+                # idempotent, so a partial apply can safely be re-run.
+                conn.executescript(sql)
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
+                    (version, utcnow()),
+                )
+                current = version
+            return int(current)
+        finally:
+            conn.close()
+
+    def backup(self, destination: Path | str) -> Path:
+        destination = Path(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        src = self.connect()
+        dst = sqlite3.connect(destination)
+        try:
+            src.execute("PRAGMA wal_checkpoint(FULL)")
+            src.backup(dst)
+            dst.commit()
+        finally:
+            dst.close()
+            src.close()
+        return destination
+
+    # ---- libraries -------------------------------------------------
+
+    def sync_libraries(self, libraries: list[LibraryConfig]) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            keep = set()
+            for lib in libraries:
+                keep.add(lib.id)
+                conn.execute(
+                    "INSERT INTO libraries(id,path,default_direction,automation,enabled,"
+                    "automation_since_ns,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) "
+                    "ON CONFLICT(id) DO UPDATE SET path=excluded.path, "
+                    "default_direction=excluded.default_direction, automation=excluded.automation, "
+                    "enabled=excluded.enabled, automation_since_ns=excluded.automation_since_ns, "
+                    "updated_at=excluded.updated_at",
+                    (lib.id, str(lib.path), lib.default_direction, lib.automation,
+                     int(lib.enabled), lib.automation_since_ns, now, now),
+                )
+            # Library rows are retained if removed from settings so their books
+            # and history are not orphaned; an absent library is simply not
+            # scanned. This also avoids deleting source-owned data implicitly.
+
+    def list_libraries(self) -> list[dict[str, Any]]:
+        conn = self.connect()
+        try:
+            return [dict(r) for r in conn.execute("SELECT * FROM libraries ORDER BY id").fetchall()]
+        finally:
+            conn.close()
+
+    def get_library(self, library_id: str) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute("SELECT * FROM libraries WHERE id=?", (library_id,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    # ---- app state -------------------------------------------------
+
+    def get_state(self, key: str, default: str | None = None) -> str | None:
+        conn = self.connect()
+        try:
+            row = conn.execute("SELECT value FROM app_state WHERE key=?", (key,)).fetchone()
+            return row["value"] if row else default
+        finally:
+            conn.close()
+
+    def set_state(self, key: str, value: str) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                "INSERT INTO app_state(key,value) VALUES(?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value),
+            )
+
+    # ---- books -----------------------------------------------------
+
+    def get_book(self, book_id: int) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT b.*, l.path AS library_path, l.default_direction AS library_direction "
+                "FROM books b JOIN libraries l ON l.id=b.library_id WHERE b.id=?",
+                (book_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def find_book(self, library_id: str, relative_path: str) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM books WHERE library_id=? AND relative_path=?",
+                (library_id, relative_path),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def list_books(
+        self,
+        *,
+        library_id: str | None = None,
+        job_state: str | None = None,
+        review: bool | None = None,
+        search: str | None = None,
+        series: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        where: list[str] = []
+        params: list[Any] = []
+        if library_id:
+            where.append("b.library_id=?"); params.append(library_id)
+        if job_state:
+            where.append("b.job_state=?"); params.append(job_state)
+        if review is not None:
+            where.append("b.review_required=?"); params.append(int(review))
+        if series:
+            where.append("b.series=?"); params.append(series)
+        if search:
+            where.append("(b.title LIKE ? OR b.series LIKE ? OR b.relative_path LIKE ?)")
+            pattern = f"%{search}%"
+            params.extend([pattern, pattern, pattern])
+        clause = ("WHERE " + " AND ".join(where)) if where else ""
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT b.*, l.default_direction AS library_direction FROM books b "
+                "JOIN libraries l ON l.id=b.library_id "
+                f"{clause} ORDER BY b.series IS NULL, b.series, b.volume, b.chapter, "
+                "b.relative_path LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def list_series(self, library_id: str | None = None) -> list[dict[str, Any]]:
+        conn = self.connect()
+        try:
+            where = "WHERE b.library_id=?" if library_id else ""
+            params = (library_id,) if library_id else ()
+            rows = conn.execute(
+                "SELECT COALESCE(b.series, b.title, b.relative_path) AS series, "
+                "COUNT(*) AS books, "
+                "SUM(CASE WHEN b.job_state IN ('completed','completed_with_warnings','needs_review') "
+                "THEN 1 ELSE 0 END) AS converted, "
+                "SUM(CASE WHEN b.review_required=1 THEN 1 ELSE 0 END) AS review "
+                f"FROM books b {where} GROUP BY series ORDER BY series",
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def overview_counts(self) -> dict[str, int]:
+        conn = self.connect()
+        try:
+            total = conn.execute("SELECT COUNT(*) FROM books").fetchone()[0]
+            converted = conn.execute(
+                "SELECT COUNT(*) FROM books WHERE job_state IN ('completed','completed_with_warnings','needs_review')"
+            ).fetchone()[0]
+            failed = conn.execute("SELECT COUNT(*) FROM books WHERE job_state='failed'").fetchone()[0]
+            review = conn.execute("SELECT COUNT(*) FROM books WHERE review_required=1").fetchone()[0]
+            queued = conn.execute("SELECT COUNT(*) FROM jobs WHERE state='queued'").fetchone()[0]
+            active = conn.execute(
+                "SELECT COUNT(*) FROM jobs WHERE state IN ('detecting','exporting','validating','publishing')"
+            ).fetchone()[0]
+            missing = conn.execute("SELECT COUNT(*) FROM books WHERE availability='missing'").fetchone()[0]
+            discovered = conn.execute(
+                "SELECT COUNT(*) FROM books WHERE job_state IN ('discovered','outdated')"
+            ).fetchone()[0]
+            eligible = conn.execute(
+                "SELECT COUNT(*) FROM books WHERE availability='present' AND job_state NOT IN "
+                "('completed','completed_with_warnings','needs_review','queued','detecting',"
+                "'exporting','validating','publishing','failed','cancelled')"
+            ).fetchone()[0]
+            return {
+                "books": total, "converted": converted, "failed": failed,
+                "review": review, "queued": queued, "active": active,
+                "missing": missing, "discovered": discovered, "eligible": eligible,
+            }
+        finally:
+            conn.close()
+
+    def upsert_book(self, data: dict[str, Any], *, preserve: bool = True) -> tuple[int, bool, bool]:
+        """Insert or update a discovered book. Returns (book_id, created, changed)."""
+        now = utcnow()
+        conn = self.connect()
+        try:
+            existing = conn.execute(
+                "SELECT * FROM books WHERE library_id=? AND relative_path=?",
+                (data["library_id"], data["relative_path"]),
+            ).fetchone()
+            if existing is None:
+                cur = conn.execute(
+                    "INSERT INTO books(library_id,relative_path,source_size,source_mtime_ns,"
+                    "source_sha256,series,volume,chapter,title,direction,page_count,"
+                    "availability,job_state,profile,first_seen_ns,discovered_at,last_seen_at,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?, 'present', 'discovered', ?, ?, ?, ?, ?)",
+                    (
+                        data["library_id"], data["relative_path"], data["source_size"],
+                        data["source_mtime_ns"], data.get("source_sha256"),
+                        data.get("series"), data.get("volume"), data.get("chapter"),
+                        data.get("title"), data.get("direction", "ltr"),
+                        data.get("page_count"), data.get("profile", "default"),
+                        int(data.get("first_seen_ns", 0)), now, now, now,
+                    ),
+                )
+                return int(cur.lastrowid), True, True
+            changed = (
+                existing["source_size"] != data["source_size"]
+                or existing["source_mtime_ns"] != data["source_mtime_ns"]
+                or existing["source_sha256"] != data.get("source_sha256")
+            )
+            fields = {
+                "source_size": data["source_size"],
+                "source_mtime_ns": data["source_mtime_ns"],
+                "source_sha256": data.get("source_sha256"),
+                "series": data.get("series"),
+                "volume": data.get("volume"),
+                "chapter": data.get("chapter"),
+                "title": data.get("title"),
+                "direction": data.get("direction", existing["direction"]),
+                "page_count": data.get("page_count"),
+                "availability": "present",
+                "last_seen_at": now,
+                "updated_at": now,
+            }
+            if changed:
+                # Any modified source needs review/reprocessing, with or without
+                # an existing output; the old output is preserved until then.
+                fields["job_state"] = "outdated"
+            if preserve and changed:
+                fields["output_relpath"] = existing["output_relpath"]
+                fields["output_sha256"] = existing["output_sha256"]
+                fields["output_size"] = existing["output_size"]
+                fields["metadata_relpath"] = existing["metadata_relpath"]
+            sets = ", ".join(f"{k}=?" for k in fields)
+            conn.execute(f"UPDATE books SET {sets} WHERE id=?", (*fields.values(), existing["id"]))
+            return int(existing["id"]), False, changed
+        finally:
+            conn.close()
+
+    def touch_book(self, book_id: int, *, source_size: int, source_mtime_ns: int) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE books SET availability='present', source_size=?, source_mtime_ns=?, "
+                "last_seen_at=?, updated_at=? WHERE id=?",
+                (source_size, source_mtime_ns, now, now, book_id),
+            )
+
+    def mark_book_availability(self, book_id: int, availability: str, *, state: str | None = None) -> None:
+        with self.transaction() as conn:
+            if state:
+                conn.execute(
+                    "UPDATE books SET availability=?, job_state=?, updated_at=? WHERE id=?",
+                    (availability, state, utcnow(), book_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE books SET availability=?, updated_at=? WHERE id=?",
+                    (availability, utcnow(), book_id),
+                )
+
+    def merge_moved(self, old_id: int, duplicate_id: int, relative_path: str) -> bool:
+        """Treat a new path as the moved old book; remove the duplicate row."""
+        with self.transaction() as conn:
+            old = conn.execute("SELECT * FROM books WHERE id=?", (old_id,)).fetchone()
+            dup = conn.execute("SELECT * FROM books WHERE id=?", (duplicate_id,)).fetchone()
+            if old is None or dup is None:
+                return False
+            active = conn.execute(
+                "SELECT 1 FROM jobs WHERE book_id=? AND state IN "
+                "('queued','detecting','exporting','validating','publishing')",
+                (duplicate_id,),
+            ).fetchone()
+            if active or dup["output_relpath"]:
+                return False
+            conn.execute("DELETE FROM books WHERE id=?", (duplicate_id,))
+            conn.execute(
+                "UPDATE books SET relative_path=?, availability='present', "
+                "job_state=CASE WHEN output_relpath IS NULL THEN 'discovered' ELSE 'outdated' END, "
+                "updated_at=? WHERE id=?",
+                (relative_path, utcnow(), old_id),
+            )
+            self._event(conn, old_id, None, "info", "moved",
+                        f"source moved to {relative_path}")
+            return True
+
+    def move_book(self, book_id: int, library_id: str, relative_path: str) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE books SET library_id=?, relative_path=?, availability='present', "
+                "job_state=CASE WHEN output_relpath IS NULL THEN 'discovered' ELSE 'outdated' END, "
+                "updated_at=? WHERE id=?",
+                (library_id, relative_path, utcnow(), book_id),
+            )
+
+    # ---- queue -----------------------------------------------------
+
+    def active_job_for(self, book_id: int) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM jobs WHERE book_id=? AND state IN "
+                "('queued','detecting','exporting','validating','publishing') "
+                "ORDER BY id DESC LIMIT 1",
+                (book_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def enqueue(self, book_id: int, *, priority: int = 0, action: str = "convert",
+                max_attempts: int = 3, profile: str = "default") -> tuple[int, bool]:
+        now = utcnow()
+        with self.transaction() as conn:
+            book = conn.execute("SELECT * FROM books WHERE id=?", (book_id,)).fetchone()
+            if book is None:
+                raise InputError(f"book {book_id} does not exist")
+            if book["availability"] == "missing":
+                raise InputError(f"book {book_id} source is missing")
+            existing = conn.execute(
+                "SELECT id FROM jobs WHERE book_id=? AND state IN "
+                "('queued','detecting','exporting','validating','publishing') LIMIT 1",
+                (book_id,),
+            ).fetchone()
+            if existing:
+                return int(existing["id"]), False
+            cur = conn.execute(
+                "INSERT INTO jobs(book_id,state,action,priority,max_attempts,profile,"
+                "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                (book_id, "queued", action, priority, max_attempts, profile, now, now),
+            )
+            conn.execute("UPDATE books SET job_state='queued', updated_at=? WHERE id=?", (now, book_id))
+            self._event(conn, book_id, int(cur.lastrowid), "info", "queued",
+                        f"{action} queued")
+            return int(cur.lastrowid), True
+        return 0, False
+
+    def claim_next(self, worker: str) -> dict[str, Any] | None:
+        now = utcnow()
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, id ASC LIMIT 1"
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE jobs SET state='detecting', stage='detecting', worker=?, "
+                "started_at=COALESCE(started_at, ?), attempts=attempts+1, updated_at=? "
+                "WHERE id=?",
+                (worker, now, now, row["id"]),
+            )
+            conn.execute("UPDATE books SET job_state='detecting', updated_at=? WHERE id=?",
+                         (now, row["book_id"]))
+            self._event(conn, row["book_id"], row["id"], "info", "started", "job claimed")
+            return dict(conn.execute("SELECT * FROM jobs WHERE id=?", (row["id"],)).fetchone())
+
+    def set_stage(self, job_id: int, stage: str, *, progress: float | None = None,
+                  message: str | None = None) -> None:
+        state = stage if stage in {"detecting", "exporting", "validating", "publishing"} else "detecting"
+        now = utcnow()
+        with self.transaction() as conn:
+            job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if job is None:
+                return
+            conn.execute(
+                "UPDATE jobs SET state=?, stage=?, progress=COALESCE(?, progress), "
+                "message=COALESCE(?, message), updated_at=? WHERE id=?",
+                (state, stage, progress, message, now, job_id),
+            )
+            conn.execute("UPDATE books SET job_state=?, updated_at=? WHERE id=?",
+                         (state, now, job["book_id"]))
+            if message:
+                self._event(conn, job["book_id"], job_id, "info", stage, message)
+
+    def finish_job(self, job_id: int, *, review_required: bool, review_reasons: list[str],
+                   output_relpath: str, output_sha256: str, output_size: int,
+                   metadata_relpath: str, detector_version: str, exporter_version: str,
+                   page_count: int, message: str | None = None) -> None:
+        now = utcnow()
+        state = "completed_with_warnings" if review_required else "completed"
+        with self.transaction() as conn:
+            job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if job is None:
+                raise InputError(f"job {job_id} does not exist")
+            conn.execute(
+                "UPDATE jobs SET state=?, stage='done', progress=1.0, message=?, error=NULL, "
+                "finished_at=?, updated_at=? WHERE id=?",
+                (state, message, now, now, job_id),
+            )
+            conn.execute(
+                "UPDATE books SET job_state=?, review_required=?, review_reasons=?, "
+                "output_relpath=?, output_sha256=?, output_size=?, metadata_relpath=?, "
+                "detector_version=?, exporter_version=?, page_count=?, error=NULL, updated_at=? "
+                "WHERE id=?",
+                (state, int(review_required), _json(review_reasons), output_relpath,
+                 output_sha256, output_size, metadata_relpath, detector_version,
+                 exporter_version, page_count, now, job["book_id"]),
+            )
+            self._event(conn, job["book_id"], job_id, "info", state,
+                        message or f"published {output_relpath}")
+
+    def fail_job(self, job_id: int, error: str, *, retryable: bool = True) -> str:
+        now = utcnow()
+        with self.transaction() as conn:
+            job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if job is None:
+                return "missing"
+            cancel = bool(job["cancel_requested"])
+            if cancel:
+                state = "cancelled"
+            elif retryable and job["attempts"] < job["max_attempts"]:
+                state = "queued"
+            else:
+                state = "failed"
+            conn.execute(
+                "UPDATE jobs SET state=?, error=?, updated_at=?, "
+                "finished_at=CASE WHEN ? IN ('failed','cancelled') THEN ? ELSE finished_at END "
+                "WHERE id=?",
+                (state, error, now, state, now, job_id),
+            )
+            conn.execute("UPDATE books SET job_state=?, error=?, updated_at=? WHERE id=?",
+                         (state, error if state == "failed" else None, now, job["book_id"]))
+            self._event(conn, job["book_id"], job_id, "error" if state == "failed" else "warning",
+                        state, error)
+            return state
+
+    def cancel_job(self, job_id: int) -> str:
+        now = utcnow()
+        with self.transaction() as conn:
+            job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if job is None:
+                raise InputError(f"job {job_id} does not exist")
+            if job["state"] in ACTIVE_JOB_STATES:
+                if job["state"] == "queued":
+                    conn.execute(
+                        "UPDATE jobs SET state='cancelled', cancel_requested=1, finished_at=?, "
+                        "updated_at=? WHERE id=?",
+                        (now, now, job_id),
+                    )
+                    conn.execute("UPDATE books SET job_state='cancelled', updated_at=? WHERE id=?",
+                                 (now, job["book_id"]))
+                else:
+                    conn.execute(
+                        "UPDATE jobs SET cancel_requested=1, updated_at=? WHERE id=?",
+                        (now, job_id),
+                    )
+                self._event(conn, job["book_id"], job_id, "warning", "cancelled",
+                            "cancellation requested")
+                return "cancelled"
+            return str(job["state"])
+
+    def cancel_requested(self, job_id: int) -> bool:
+        conn = self.connect()
+        try:
+            row = conn.execute("SELECT cancel_requested FROM jobs WHERE id=?", (job_id,)).fetchone()
+            return bool(row and row["cancel_requested"])
+        finally:
+            conn.close()
+
+    def retry_job(self, job_id: int) -> int:
+        now = utcnow()
+        with self.transaction() as conn:
+            job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            if job is None:
+                raise InputError(f"job {job_id} does not exist")
+            if job["state"] not in {"failed", "cancelled", "interrupted"}:
+                raise InputError(f"job {job_id} in state {job['state']} cannot be retried")
+            existing = conn.execute(
+                "SELECT id FROM jobs WHERE book_id=? AND state IN "
+                "('queued','detecting','exporting','validating','publishing') LIMIT 1",
+                (job["book_id"],),
+            ).fetchone()
+            if existing:
+                return int(existing["id"])
+            conn.execute(
+                "UPDATE jobs SET state='queued', stage=NULL, attempts=0, progress=0, "
+                "error=NULL, message=NULL, cancel_requested=0, worker=NULL, started_at=NULL, "
+                "finished_at=NULL, updated_at=? WHERE id=?",
+                (now, job_id),
+            )
+            conn.execute("UPDATE books SET job_state='queued', error=NULL, updated_at=? WHERE id=?",
+                         (now, job["book_id"]))
+            self._event(conn, job["book_id"], job_id, "info", "retry", "job requeued")
+            return job_id
+
+    def recover_interrupted(self) -> list[int]:
+        """Requeue jobs left active by a previous process."""
+        recovered: list[int] = []
+        now = utcnow()
+        with self.transaction() as conn:
+            rows = conn.execute(
+                "SELECT * FROM jobs WHERE state IN "
+                "('detecting','exporting','validating','publishing')"
+            ).fetchall()
+            for job in rows:
+                if job["attempts"] < job["max_attempts"]:
+                    conn.execute(
+                        "UPDATE jobs SET state='queued', stage=NULL, worker=NULL, "
+                        "message='recovered after restart', error=NULL, updated_at=? WHERE id=?",
+                        (now, job["id"]),
+                    )
+                    conn.execute("UPDATE books SET job_state='queued', updated_at=? WHERE id=?",
+                                 (now, job["book_id"]))
+                    self._event(conn, job["book_id"], job["id"], "warning", "recovered",
+                                "interrupted job requeued after restart")
+                    recovered.append(int(job["id"]))
+                else:
+                    conn.execute(
+                        "UPDATE jobs SET state='failed', error='interrupted after restart', "
+                        "finished_at=?, updated_at=? WHERE id=?",
+                        (now, now, job["id"]),
+                    )
+                    conn.execute("UPDATE books SET job_state='failed', error=?, updated_at=? "
+                                 "WHERE id=?",
+                                 ("interrupted after restart", now, job["book_id"]))
+        return recovered
+
+    def clear_terminal_jobs(self) -> int:
+        with self.transaction() as conn:
+            cur = conn.execute(
+                "DELETE FROM jobs WHERE state IN "
+                "('completed','completed_with_warnings','needs_review','failed',"
+                "'cancelled','interrupted')"
+            )
+            return int(cur.rowcount or 0)
+
+    def list_jobs(self, *, state: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        conn = self.connect()
+        try:
+            if state:
+                rows = conn.execute(
+                    "SELECT j.*, b.relative_path, b.title, b.library_id FROM jobs j "
+                    "JOIN books b ON b.id=j.book_id WHERE j.state=? "
+                    "ORDER BY j.priority DESC, j.id DESC LIMIT ?",
+                    (state, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT j.*, b.relative_path, b.title, b.library_id FROM jobs j "
+                    "JOIN books b ON b.id=j.book_id ORDER BY j.id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def set_job_priority(self, job_id: int, priority: int) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE jobs SET priority=?, updated_at=? WHERE id=? AND state='queued'",
+                (priority, utcnow(), job_id),
+            )
+
+    def get_job(self, job_id: int) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT j.*, b.relative_path, b.title, b.library_id FROM jobs j "
+                "JOIN books b ON b.id=j.book_id WHERE j.id=?",
+                (job_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def events(self, *, limit: int = 50, book_id: int | None = None) -> list[dict[str, Any]]:
+        conn = self.connect()
+        try:
+            if book_id is None:
+                rows = conn.execute(
+                    "SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM events WHERE book_id=? ORDER BY id DESC LIMIT ?",
+                    (book_id, limit),
+                ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def output_path_owner(self, relpath: str, book_id: int) -> int | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT id FROM books WHERE output_relpath=? AND id<>? LIMIT 1",
+                (relpath, book_id),
+            ).fetchone()
+            return int(row["id"]) if row else None
+        finally:
+            conn.close()
+
+    def metadata_path_owner(self, relpath: str, book_id: int) -> int | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT id FROM books WHERE metadata_relpath=? AND id<>? LIMIT 1",
+                (relpath, book_id),
+            ).fetchone()
+            return int(row["id"]) if row else None
+        finally:
+            conn.close()
+
+    def record_publication(
+        self, book_id: int, *, job_id: int | None, review_required: bool,
+        review_reasons: list[str], output_relpath: str, output_sha256: str,
+        output_size: int, metadata_relpath: str, detector_version: str,
+        exporter_version: str, page_count: int, state_override: str | None = None,
+    ) -> None:
+        now = utcnow()
+        state = state_override or ("completed_with_warnings" if review_required else "completed")
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE books SET job_state=?, review_required=?, review_reasons=?, "
+                "output_relpath=?, output_sha256=?, output_size=?, metadata_relpath=?, "
+                "detector_version=?, exporter_version=?, page_count=?, error=NULL, updated_at=? "
+                "WHERE id=?",
+                (state, int(review_required), _json(review_reasons), output_relpath,
+                 output_sha256, output_size, metadata_relpath, detector_version,
+                 exporter_version, page_count, now, book_id),
+            )
+            event_job_id = None
+            if job_id is not None:
+                job = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+                if job is not None:
+                    event_job_id = int(job_id)
+                    if job["state"] in {
+                        "queued", "detecting", "exporting", "validating", "publishing",
+                        "interrupted",
+                    }:
+                        conn.execute(
+                            "UPDATE jobs SET state=?, stage='done', progress=1.0, "
+                            "finished_at=?, updated_at=? WHERE id=?",
+                            (state, now, now, job_id),
+                        )
+            self._event(conn, book_id, event_job_id, "info", state,
+                        f"publication reconciled: {output_relpath}")
+
+    def mark_output_missing(self, book_id: int, reason: str) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            book = conn.execute("SELECT * FROM books WHERE id=?", (book_id,)).fetchone()
+            if book is None:
+                return
+            reasons = []
+            try:
+                reasons = json.loads(book["review_reasons"] or "[]")
+            except json.JSONDecodeError:
+                pass
+            if reason not in reasons:
+                reasons.append(reason)
+            conn.execute(
+                "UPDATE books SET review_required=1, review_reasons=?, job_state='needs_review', "
+                "error=?, updated_at=? WHERE id=?",
+                (_json(reasons), reason, now, book_id),
+            )
+            self._event(conn, book_id, None, "error", "output_missing", reason)
+
+    def _event(self, conn: sqlite3.Connection, book_id: int | None, job_id: int | None,
+               level: str, event: str, message: str | None = None,
+               data: Any = None) -> None:
+        conn.execute(
+            "INSERT INTO events(book_id,job_id,level,event,message,data,created_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (book_id, job_id, level, event, message,
+             _json(data) if data is not None else None, utcnow()),
+        )
+
+    def log_event(self, level: str, event: str, message: str | None = None,
+                  *, book_id: int | None = None, job_id: int | None = None,
+                  data: Any = None) -> None:
+        with self.transaction() as conn:
+            self._event(conn, book_id, job_id, level, event, message, data)

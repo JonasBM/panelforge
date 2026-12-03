@@ -1,0 +1,415 @@
+"""Single sequential processing worker and restart recovery."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import multiprocessing
+import os
+import shutil
+import time
+from pathlib import Path
+from typing import Any
+
+from ..cbz import open_archive
+from ..detection.kumiko import KUMIKO_VERSION, KumikoDetector
+from ..errors import PanelDataError
+from ..exporters import export_kfx
+from ..exporters.kfx import KFX_EXPORTER_VERSION
+from ..imaging import load_pages, pages_to_descriptors
+from ..models import PanelSet
+from ..preview import render_previews
+from ..validation import validate_kfx
+from .db import Database
+from .overrides import apply_overrides, load_overrides
+from .publication import (
+    Publication,
+    cleanup_work,
+    metadata_relpath,
+    publish,
+    read_manifest,
+    reconcile_publications,
+    safe_join,
+)
+from .settings import ServiceSettings
+
+log = logging.getLogger("panelforge.worker")
+
+
+class JobCancelled(Exception):
+    pass
+
+
+class SourceChanged(Exception):
+    pass
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _check_cancel(db: Database, job_id: int) -> None:
+    if db.cancel_requested(job_id):
+        raise JobCancelled()
+
+
+def _detector_identity(settings: ServiceSettings) -> str:
+    if settings.detector == "model":
+        from ..detection.inference import load_model
+        from ..detection.model import MODEL_DETECTOR_VERSION
+
+        spec = load_model(settings.model_dir, verify=False)
+        return f"model:{MODEL_DETECTOR_VERSION}:{spec.version}:{settings.inference_backend}"
+    if settings.detector == "hybrid":
+        from ..detection.hybrid import HYBRID_VERSION
+        from ..detection.inference import load_model
+
+        spec = load_model(settings.model_dir, verify=False)
+        return f"hybrid:{HYBRID_VERSION}:{spec.version}:{settings.inference_backend}"
+    if settings.detector == "multipass":
+        from ..detection.inference import load_model
+        from ..detection.multipass import MULTIPASS_VERSION
+
+        spec = load_model(settings.model_dir, verify=False)
+        return f"multipass:{MULTIPASS_VERSION}:{spec.version}:{settings.inference_backend}"
+    return KUMIKO_VERSION
+
+
+def _source_path(settings: ServiceSettings, book: dict[str, Any]) -> Path:
+    library = settings.library(book["library_id"])
+    path = safe_join(library.path, book["relative_path"])
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    return path
+
+
+def _cached_panels(settings: ServiceSettings, db: Database, book: dict[str, Any],
+                   source_sha: str, *, force: bool
+                   ) -> tuple[PanelSet | None, dict[str, Any] | None, list[str], str | None]:
+    if force:
+        return None, None, [], None
+    rel = metadata_relpath(
+        db, library_id=book["library_id"], relative_path=book["relative_path"],
+        sha256=source_sha, book_id=book["id"],
+    )
+    meta_dir = safe_join(settings.metadata_dir, rel)
+    manifest = read_manifest(meta_dir)
+    panels_path = meta_dir / "panels.json"
+    if not manifest or not panels_path.is_file():
+        return None, None, [], None
+    if manifest.get("source_sha256") != source_sha:
+        return None, manifest, [], None
+    overrides = load_overrides(meta_dir / "overrides.json")
+    # A detector implementation/model change invalidates the cached automatic
+    # panels even when manual overrides exist. The overrides are re-applied to
+    # the fresh detection later, so corrections are preserved, not transferred
+    # from stale automatic geometry.
+    if manifest.get("detector_version") != _detector_identity(settings):
+        return None, manifest, [], None
+    try:
+        panel_set = PanelSet.load(panels_path)
+    except PanelDataError:
+        return None, manifest, [], None
+    panel_set, warnings = apply_overrides(
+        panel_set, overrides, source_sha256=source_sha
+    )
+    report = None
+    report_path = meta_dir / "report.json"
+    if report_path.is_file():
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            report = None
+    return panel_set, report, warnings, str(manifest.get("detector_version") or "kumiko-cached")
+
+
+def _detect(settings: ServiceSettings, book: dict[str, Any], pages: list,
+            direction: str) -> tuple[PanelSet, dict[str, Any], list[str]]:
+    metadata = {
+        "title": book.get("title") or "",
+        "author": "",
+        "publisher": "",
+        "language": "en",
+        "reading_direction": direction,
+    }
+    if settings.detector in {"model", "hybrid", "multipass"}:
+        from ..detection.hybrid import HybridDetector
+        from ..detection.model import ModelDetector
+        from ..detection.multipass import MultipassDetector
+
+        detector_class = {
+            "model": ModelDetector,
+            "hybrid": HybridDetector,
+            "multipass": MultipassDetector,
+        }[settings.detector]
+        detector = detector_class(
+            model_dir=str(settings.model_dir),
+            backend=settings.inference_backend,
+            device_index=settings.inference_device,
+            allow_software_vulkan=settings.allow_software_vulkan,
+            fallback_cpu=settings.inference_fallback_cpu,
+        )
+    else:
+        detector = KumikoDetector()
+    detection = detector.detect(pages, direction=direction, metadata=metadata)
+    panel_set = detection.panel_set
+    report = {
+        "schema": "panelforge.detection-report",
+        "version": 1,
+        "source_sha256": book.get("source_sha256"),
+        "direction": direction,
+        "pages": len(pages),
+        "panels": panel_set.panel_count(),
+        "review_pages": detection.pages_requiring_review,
+        "stats": detection.stats,
+    }
+    return panel_set, report, list(detection.warnings)
+
+
+def process_next(settings: ServiceSettings, db: Database, worker_name: str) -> dict[str, Any] | None:
+    job = db.claim_next(worker_name)
+    if job is None:
+        return None
+    try:
+        return _process_job(settings, db, job)
+    except Exception as exc:  # never let one job kill the worker
+        log.exception("job %s crashed", job["id"])
+        try:
+            db.fail_job(job["id"], f"{type(exc).__name__}: {exc}", retryable=True)
+        except Exception:
+            log.exception("could not record failure for job %s", job["id"])
+        return {"job": job["id"], "state": "failed", "error": str(exc)}
+
+
+def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -> dict[str, Any]:
+    job_id = int(job["id"])
+    book = db.get_book(int(job["book_id"]))
+    if book is None:
+        db.fail_job(job_id, "book row missing", retryable=False)
+        return {"job": job_id, "state": "failed"}
+    workdir = settings.work_dir / "jobs" / f"job-{job_id}"
+    if workdir.exists():
+        shutil.rmtree(workdir, ignore_errors=True)
+    workdir.mkdir(parents=True, exist_ok=True)
+    try:
+        _check_cancel(db, job_id)
+        db.set_stage(job_id, "detecting", progress=0.05, message="verifying source")
+        source = _source_path(settings, book)
+        stat = source.stat()
+        source_sha = _sha256(source)
+        if book.get("source_sha256") and source_sha != book["source_sha256"]:
+            raise SourceChanged("source archive changed after discovery")
+        archive = open_archive(source)
+
+        force = str(job.get("action") or "convert") in {"redetect", "rebuild"}
+        panel_set, cached_report, cache_warnings, cached_detector = _cached_panels(
+            settings, db, book, source_sha, force=force
+        )
+        pages = load_pages(archive)
+        if panel_set is not None:
+            detector_version = cached_detector or "kumiko-cached"
+            report = cached_report or {
+                "schema": "panelforge.detection-report",
+                "version": 1,
+                "source_sha256": source_sha,
+                "direction": book["direction"],
+                "pages": len(pages),
+                "panels": panel_set.panel_count(),
+                "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
+                "stats": {"cached": True},
+            }
+            warnings = list(cache_warnings)
+        else:
+            db.set_stage(job_id, "detecting", progress=0.15, message="detecting panels")
+            panel_set, report, warnings = _detect(settings, book, pages, book["direction"])
+            detector_version = _detector_identity(settings)
+            # Manual corrections are keyed to the source checksum and survive
+            # every redetection and detector upgrade. Applying them here (not
+            # only on the cached path) is what makes re-export without
+            # redetection and restart recovery deterministic.
+            meta_rel = metadata_relpath(
+                db, library_id=book["library_id"],
+                relative_path=book["relative_path"], sha256=source_sha,
+                book_id=book["id"],
+            )
+            meta_dir = safe_join(settings.metadata_dir, meta_rel)
+            overrides = load_overrides(meta_dir / "overrides.json")
+            if overrides:
+                panel_set, override_warnings = apply_overrides(
+                    panel_set, overrides, source_sha256=source_sha,
+                    margin=0.03,
+                )
+                warnings.extend(override_warnings)
+
+        descriptors = pages_to_descriptors(pages)
+        panel_set.book["source"] = {
+            "name": book["relative_path"],
+            "sha256": source_sha,
+            "size": stat.st_size,
+            "page_count": len(pages),
+        }
+        panel_set.book["title"] = book.get("title") or panel_set.book.get("title", "")
+        panel_set.reconcile(descriptors, direction=book["direction"])
+        panel_set.validate()
+        fallback_pages: list[int] = []
+        if settings.review_policy == "full-page":
+            for page in panel_set.pages:
+                if page.review_required:
+                    page.panels = []
+                    page.review_required = False
+                    page.review_reasons = []
+                    fallback_pages.append(page.index + 1)
+            if fallback_pages:
+                warnings.append(
+                    "safe full-page fallback applied to pages "
+                    + ", ".join(str(n) for n in fallback_pages)
+                )
+        review_reasons = sorted({r for p in panel_set.pages for r in p.review_reasons})
+        review_required = any(p.review_required for p in panel_set.pages)
+        report = dict(report or {})
+        report.update({
+            "schema": "panelforge.detection-report",
+            "version": report.get("version", 1),
+            "source_sha256": source_sha,
+            "detector_version": detector_version,
+            "direction": book["direction"],
+            "pages": len(pages),
+            "panels": panel_set.panel_count(),
+            "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
+        })
+        if db.cancel_requested(job_id):
+            raise JobCancelled()
+
+        db.set_stage(job_id, "exporting", progress=0.25, message="building KFX")
+        kfx_path = workdir / "book.kfx"
+        archive_meta = archive.default_metadata()
+        title = book.get("title") or archive_meta.get("title") or book["relative_path"]
+        export_kfx(
+            pages, panel_set, kfx_path,
+            title=title,
+            author=archive_meta.get("author", ""),
+            publisher=archive_meta.get("publisher", ""),
+            language=archive_meta.get("language", "en"),
+            description=archive_meta.get("description", ""),
+            direction=book["direction"],
+            cover_page=archive.cover_index(),
+        )
+        if db.cancel_requested(job_id):
+            raise JobCancelled()
+
+        db.set_stage(job_id, "validating", progress=0.7, message="validating KFX")
+        validation = validate_kfx(kfx_path, panel_set)
+        if not validation.ok:
+            raise RuntimeError("KFX validation failed: " + "; ".join(validation.errors))
+
+        previews: dict[str, bytes] = {}
+        try:
+            preview_dir = workdir / "previews"
+            files = render_previews(
+                pages, panel_set, preview_dir,
+                max_width=settings.preview_max_width, jpeg=True,
+            )
+            previews = {p.name: p.read_bytes() for p in files}
+        except Exception as exc:
+            warnings.append(f"preview generation failed: {exc}")
+            log.warning("preview generation failed for job %s: %s", job_id, exc)
+
+        if db.cancel_requested(job_id):
+            raise JobCancelled()
+        # Source identity is checked again immediately before publication.
+        if _sha256(source) != source_sha:
+            raise SourceChanged("source archive changed during processing")
+
+        db.set_stage(job_id, "publishing", progress=0.9, message="publishing")
+        publish_output = not (
+            review_required and settings.review_policy == "require"
+        )
+        publication: Publication = publish(
+            settings, db, book=book, job_id=job_id, kfx_path=kfx_path,
+            panels_json=panel_set.to_json(), detection_report=report,
+            previews=previews, source_sha256=source_sha,
+            detector_version=detector_version, exporter_version=KFX_EXPORTER_VERSION,
+            review_required=review_required, review_reasons=review_reasons,
+            page_count=len(pages), publish_output=publish_output,
+        )
+        db.log_event(
+            "info", "completed",
+            f"published {publication.output_relpath}",
+            book_id=book["id"], job_id=job_id,
+        )
+        shutil.rmtree(workdir, ignore_errors=True)
+        return {
+            "job": job_id,
+            "book_id": book["id"],
+            "state": (
+                "needs_review" if not publish_output
+                else "completed_with_warnings" if review_required
+                else "completed"
+            ),
+            "panels": panel_set.panel_count(),
+            "pages": len(pages),
+            "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
+            "output": publication.output_relpath,
+            "warnings": warnings,
+        }
+    except JobCancelled:
+        db.fail_job(job_id, "cancelled by user", retryable=False)
+        return {"job": job_id, "state": "cancelled"}
+    except SourceChanged as exc:
+        db.fail_job(job_id, str(exc), retryable=False)
+        return {"job": job_id, "state": "failed", "error": str(exc)}
+    except FileNotFoundError as exc:
+        db.fail_job(job_id, f"source missing: {exc}", retryable=False)
+        db.mark_book_availability(book["id"], "missing", state="source_missing")
+        return {"job": job_id, "state": "failed", "error": "source missing"}
+    except Exception as exc:
+        log.exception("job %s failed", job_id)
+        state = db.fail_job(job_id, f"{type(exc).__name__}: {exc}", retryable=True)
+        return {"job": job_id, "state": state, "error": str(exc)}
+
+
+def worker_main(config_dir: str, stop_event: Any) -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    settings = ServiceSettings.load(config_dir)
+    db = Database(settings.db_path)
+    db.migrate()
+    db.recover_interrupted()
+    for message in reconcile_publications(settings, db):
+        log.info("reconcile: %s", message)
+    cleanup_work(settings)
+    log.info("worker started")
+    last_cleanup = 0.0
+    while not stop_event.is_set():
+        if time.time() - last_cleanup > 3600:
+            cleanup_work(settings)
+            last_cleanup = time.time()
+        if db.get_state("worker_paused") == "1":
+            stop_event.wait(2.0)
+            continue
+        try:
+            settings = ServiceSettings.load(settings.config_dir)
+        except Exception:
+            log.exception("could not reload settings; using last known values")
+        result = process_next(settings, db, f"worker-{os.getpid()}")
+        if result is None:
+            stop_event.wait(2.0)
+    log.info("worker stopped")
+
+
+def start_worker_process(config_dir: str) -> tuple[multiprocessing.Process, Any]:
+    ctx = multiprocessing.get_context("spawn")
+    stop_event = ctx.Event()
+    proc = ctx.Process(
+        target=worker_main, args=(config_dir, stop_event), name="panelforge-worker",
+        daemon=True,
+    )
+    proc.start()
+    return proc, stop_event

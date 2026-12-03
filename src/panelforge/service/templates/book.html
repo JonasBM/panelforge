@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ book.title or book.relative_path }} — PanelForge{% endblock %}
+{% block content %}
+<p><a href="/library">← Library</a></p>
+<h1>{{ book.title or book.relative_path }}</h1>
+<p class="muted">{{ book.library_id }} / {{ book.relative_path }}</p>
+<div class="row">
+  <div class="panel">
+    <h2>Status</h2>
+    <table class="kv">
+      <tr><th>State</th><td><span class="state state-{{ book.job_state }}">{{ book.job_state }}</span></td></tr>
+      <tr><th>Availability</th><td>{{ book.availability }}</td></tr>
+      <tr><th>Review</th><td>{{ book.review_reasons|join(', ') if book.review_required else 'none' }}</td></tr>
+      <tr><th>Direction</th><td>{{ book.direction }}</td></tr>
+      <tr><th>Pages</th><td>{{ book.page_count or '?' }}</td></tr>
+      <tr><th>Source SHA</th><td class="mono small">{{ (book.source_sha256 or '')[:24] }}</td></tr>
+      <tr><th>Output</th><td>{{ book.output_relpath or '—' }}{% if book.output_sha256 %}<div class="mono small">{{ book.output_sha256[:24] }}</div>{% endif %}</td></tr>
+      <tr><th>Detector</th><td>{{ book.detector_version or '—' }}</td></tr>
+      <tr><th>Exporter</th><td>{{ book.exporter_version or '—' }}{% if book.exporter_outdated %} <span class="badge warn">re-export required</span>{% endif %}</td></tr>
+    </table>
+    <div class="actions">
+      {% if writable %}
+      <form method="post" action="/ui/books/{{ book.id }}/convert"><button>Convert / re-export</button></form>
+      <form method="post" action="/ui/books/{{ book.id }}/redetect"><button>Redetect panels</button></form>
+      {% endif %}
+      {% if book.output_exists %}<a class="button" href="/api/books/{{ book.id }}/download">Download KFX</a>{% endif %}
+      {% if book.metadata_relpath %}<a class="button" href="/api/books/{{ book.id }}/panels">Panel JSON</a>
+      <a class="button" href="/books/{{ book.id }}/edit">Visual panel editor</a>{% endif %}
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Pages</h2>
+    {% if panel_data %}
+      <table><thead><tr><th>Page</th><th>Panels</th><th>Review</th><th>Preview</th></tr></thead><tbody>
+      {% for p in panel_data.pages %}
+      <tr><td>{{ p.index + 1 }}</td><td>{{ p.panels|length }}</td><td>{{ p.review.reasons|join(', ') if p.review.required else '' }}</td>
+      <td><a href="/api/books/{{ book.id }}/previews/{{ p.index + 1 }}">view</a> · <a href="/books/{{ book.id }}/edit?page={{ p.index + 1 }}">edit</a></td></tr>
+      {% endfor %}
+      </tbody></table>
+    {% else %}<p class="muted">No panel metadata yet.</p>{% endif %}
+  </div>
+</div>
+<div class="panel">
+  <h2>Events</h2>
+  <table><thead><tr><th>When</th><th>Event</th><th>Message</th></tr></thead><tbody>
+  {% for e in events %}<tr><td class="nowrap">{{ e.created_at|fmt_ts }}</td><td>{{ e.event }}</td><td>{{ e.message or '' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No events.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% endblock %}

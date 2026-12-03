@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}System — PanelForge{% endblock %}
+{% block content %}
+<h1>System</h1>
+<div class="row">
+<div class="panel">
+<h2>PanelForge</h2>
+<table class="kv">
+  <tr><th>Version</th><td>{{ version }}</td></tr>
+  <tr><th>Python</th><td>{{ doctor.panelforge.python }}</td></tr>
+  <tr><th>Machine</th><td>{{ doctor.panelforge.machine }}</td></tr>
+  <tr><th>Container</th><td>{{ doctor.panelforge.in_container }}</td></tr>
+  <tr><th>CPUs</th><td>{{ doctor.resources.cpu_count }}</td></tr>
+  <tr><th>Books</th><td>{{ counts.books }}</td></tr>
+  <tr><th>Converted</th><td>{{ counts.converted }}</td></tr>
+  <tr><th>Review</th><td>{{ counts.review }}</td></tr>
+</table>
+</div>
+<div class="panel">
+<h2>Dependencies</h2>
+<table class="kv">{% for k,v in doctor.dependencies.items() %}<tr><th>{{ k }}</th><td>{{ v or 'MISSING' }}</td></tr>{% endfor %}</table>
+<h2>Exporter / detector</h2>
+<p>KFX exporter: {{ doctor.exporter.kfx }}{% if doctor.exporter.error %} — {{ doctor.exporter.error }}{% endif %}</p>
+<p>Kumiko: {{ doctor.detectors.kumiko }}{% if doctor.detectors.kumiko_error %} — {{ doctor.detectors.kumiko_error }}{% endif %}</p>
+<h2>Inference</h2>
+<table class="kv">
+  <tr><th>Selected backend</th><td>{{ doctor.inference.selected.backend }}</td></tr>
+  <tr><th>Requested backend</th><td>{{ doctor.inference.selected.requested_backend }}</td></tr>
+  <tr><th>GPU</th><td>{% if doctor.inference.selected.device %}{{ doctor.inference.selected.device.name }} (#{{ doctor.inference.selected.device.index }}){% else %}CPU{% endif %}</td></tr>
+  <tr><th>Software Vulkan</th><td>{% if doctor.inference.selected.fallback_reason %}{{ doctor.inference.selected.fallback_reason }}{% elif doctor.inference.selected.software_vulkan_available %}available{% else %}no{% endif %}</td></tr>
+  <tr><th>ONNX Runtime</th><td>{{ doctor.inference.onnxruntime.version or doctor.inference.onnxruntime.error }}</td></tr>
+  <tr><th>NCNN</th><td>{{ doctor.inference.ncnn.version or doctor.inference.ncnn.error }}</td></tr>
+  <tr><th>Model</th><td>{% if doctor.inference.model.id %}{{ doctor.inference.model.id }} @ {{ doctor.inference.model.version }}{% else %}{{ doctor.inference.model.error }}{% endif %}</td></tr>
+  <tr><th>Render node</th><td>{{ doctor.inference.render_node.path if doctor.inference.render_node else 'not mapped' }} ({{ doctor.inference.render_node.accessible if doctor.inference.render_node else 'n/a' }})</td></tr>
+</table>
+</div>
+</div>
+<div class="panel">
+<h2>Service paths</h2>
+<table class="kv">
+  <tr><th>Config</th><td class="mono">{{ settings.config_dir }}</td></tr>
+  <tr><th>Output</th><td class="mono">{{ settings.output_dir }}</td></tr>
+  <tr><th>Metadata</th><td class="mono">{{ settings.metadata_dir }}</td></tr>
+  <tr><th>Work</th><td class="mono">{{ settings.work_dir }}</td></tr>
+  <tr><th>Database</th><td class="mono">{{ settings.db_path }}</td></tr>
+</table>
+</div>
+{% endblock %}

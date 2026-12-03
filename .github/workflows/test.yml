@@ -1,0 +1,53 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: |
+          uv venv --python ${{ matrix.python-version }} .venv
+          source .venv/bin/activate
+          uv pip install -e '.[test]' ruff
+      - name: Lint
+        run: |
+          source .venv/bin/activate
+          ruff check src tests scripts
+      - name: Unit and integration tests
+        run: |
+          source .venv/bin/activate
+          pytest -q
+      - name: Build PoC fixtures and smoke-test the CLI
+        run: |
+          source .venv/bin/activate
+          python scripts/make_poc_fixtures.py
+          panelforge inspect artifacts/poc/PoC-Western.cbz --json > /tmp/inspect.json
+          panelforge convert artifacts/poc/PoC-Western.cbz \
+            --panels artifacts/poc/PoC-Western.panels.json \
+            --output /tmp/western.kfx
+          panelforge validate /tmp/western.kfx \
+            --panels artifacts/poc/PoC-Western.panels.json \
+            --input artifacts/poc/PoC-Western.cbz
+          panelforge convert artifacts/poc/PoC-Manga.cbz \
+            --panels artifacts/poc/PoC-Manga.panels.json \
+            --output /tmp/manga.kfx
+          # Phase 2 automatic path (Kumiko + gutter hybrid)
+          panelforge detect artifacts/poc/PoC-Western.cbz --detector kumiko \
+            --output /tmp/auto.json --report /tmp/auto-report.json
+          panelforge convert artifacts/poc/PoC-Western.cbz --detector kumiko \
+            --output /tmp/auto.kfx

@@ -1,0 +1,91 @@
+# API and WebUI
+
+The FastAPI application runs in the same container as the scanner and worker.
+The WebUI is server-rendered Jinja HTML (no Node.js runtime).
+
+## 1. Authentication and exposure
+
+- `PANELFORGE_AUTH_TOKEN` empty: the UI/API is **read-only**. All write
+  endpoints return `403` with a message to configure a token.
+- Token configured: HTTP Basic authentication is required for UI and API
+  (username is ignored, password is the token). Browser clients receive a
+  normal Basic-auth prompt.
+- `/health` and `/api/version` are public.
+- The service is intended for a trusted LAN or a reverse proxy with its own
+  authentication/TLS. It does not assume public internet exposure.
+- Use a long random token. It is stored in `/config/settings.json` (0600) and
+  masked by `GET /api/settings`.
+- File writes are never accepted from unauthenticated clients. Downloads and
+  previews are read-only and resolve only paths recorded in the database under
+  the configured output/metadata roots; clients cannot supply filesystem paths.
+
+FastAPI's generated OpenAPI docs are at `/docs` and `/openapi.json`.
+
+## 2. Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | DB/worker/scanner status, counts, last scan |
+| GET | `/api/version` | version |
+| GET | `/api/overview` | counts, automation, worker pause, recent events |
+| GET | `/api/libraries` | configured libraries |
+| GET | `/api/books` | filter by `library`, `state`, `review`, `series`, `q`, `limit`, `offset` |
+| GET | `/api/books/{id}` | book detail incl. output existence and preview count |
+| GET | `/api/books/{id}/panels` | canonical panels.json |
+| GET | `/api/books/{id}/previews/{page}` | numbered preview JPEG |
+| GET | `/api/books/{id}/download` | KFX download; `X-Content-SHA256` header |
+| POST | `/api/scan` | request a scan |
+| POST | `/api/books/{id}/convert` | queue a conversion (manual action) |
+| POST | `/api/books/{id}/redetect` | queue a forced redetection |
+| GET | `/api/queue` | pause state and jobs |
+| POST | `/api/queue/clear` | remove finished jobs (history events remain) |
+| POST | `/api/queue/pause?paused=true|false` | pause/resume worker |
+| POST | `/api/jobs/{id}/cancel` | cancel a job |
+| POST | `/api/jobs/{id}/retry` | retry failed/cancelled/interrupted |
+| POST | `/api/jobs/{id}/priority?priority=N` | set queue priority |
+| GET | `/api/history` | events and jobs |
+| GET | `/api/system` | doctor report and service paths |
+| GET | `/api/settings` | settings (token masked) |
+| PUT | `/api/settings` | update settings; full-library auto requires `confirm_full_library` |
+| GET | `/api/download/zip?ids=1&ids=2` | streamed ZIP of selected outputs (comma or repeated ids) |
+
+Example:
+
+```bash
+curl -u u:TOKEN -X POST http://host:8080/api/books/12/convert
+curl -u u:TOKEN http://host:8080/api/books/12/download -o book.kfx
+```
+
+ZIP downloads are written to a temporary file under `/work/downloads` and
+streamed from disk; they are not built in memory.
+
+## 3. WebUI
+
+- **Overview:** books, converted, queued, active, failed, review, missing,
+  automation/worker state, recent activity, scan/pause actions.
+- **Library:** filter by library/state/review/search; series/chapter list;
+  book status, direction, review, KFX link, convert action.
+- **Book:** metadata, source/output checksums, detector/exporter versions,
+  panel/review per page, preview links, convert/redetect/download actions.
+- **Queue:** jobs, stage, progress, attempts, errors, pause/resume, cancel,
+  retry, scan.
+- **Review:** read-only list of books requiring review with reasons and preview
+  counts. A full manual panel editor is a later milestone; the durable
+  `overrides.json` format is already supported by the pipeline.
+- **History:** jobs and events.
+- **Settings:** paths/libraries (read-only), automation enablement, scan
+  interval, per-library policy. Enabling full-library automation requires the
+  explicit confirmation checkbox.
+- **System:** versions, dependencies, exporter/detector availability, counts
+  and configured paths.
+
+All UI forms that mutate state are hidden/disabled when no auth token is
+configured. The API still enforces the same rule.
+
+## 4. Concurrency
+
+The scanner is a thread; the processing worker is a **separate process**. KFX
+generation can hold the Python GIL, so a separate process keeps the ASGI event
+loop responsive. Measured with a real 20-page chapter converting: health
+requests stayed under 8 ms. SQLite uses WAL and short transactions so the
+worker and API do not block each other.

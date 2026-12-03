@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Library — PanelForge{% endblock %}
+{% block content %}
+<h1>Library</h1>
+<form class="filters" method="get" action="/library">
+  <input type="hidden" name="series" value="{{ series }}">
+  <select name="library">
+    <option value="">All libraries</option>
+    {% for lib in libraries %}<option value="{{ lib.id }}" {{ 'selected' if library == lib.id else '' }}>{{ lib.id }} — {{ lib.path }}</option>{% endfor %}
+  </select>
+  <select name="state">
+    <option value="">Any status</option>
+    {% for s in ['discovered','queued','completed','completed_with_warnings','needs_review','failed','outdated','source_missing'] %}
+    <option value="{{ s }}" {{ 'selected' if state == s else '' }}>{{ s }}</option>{% endfor %}
+  </select>
+  <select name="review">
+    <option value="">Any review</option>
+    <option value="1" {{ 'selected' if review_filter == '1' else '' }}>Needs review</option>
+    <option value="0" {{ 'selected' if review_filter == '0' else '' }}>No review</option>
+  </select>
+  <input type="search" name="q" value="{{ q }}" placeholder="Search title, series or path">
+  <button>Filter</button>
+</form>
+<form id="zipform" method="get" action="/api/download/zip"></form>
+<p><button type="submit" form="zipform">Download selected KFX as ZIP</button> <span class="muted small">Only completed books with an output file are included.</span></p>
+{% if show_series %}
+<table>
+<thead><tr><th>Series</th><th>Books</th><th>Converted</th><th>Review</th></tr></thead>
+<tbody>
+{% for s in series_rows %}
+<tr><td><a href="/library?library={{ library|urlencode }}&series={{ s.series|urlencode }}">{{ s.series }}</a></td><td>{{ s.books }}</td><td>{{ s.converted }}</td><td>{{ s.review }}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">No books discovered yet. Run a scan.</td></tr>{% endfor %}
+</tbody></table>
+{% else %}
+<p>{% if series %}<a href="/library?library={{ library|urlencode }}">← All series</a> · Series: <strong>{{ series }}</strong>{% endif %}</p>
+<table class="books">
+<thead><tr><th></th><th>Series / Title</th><th>Chapter</th><th>Dir</th><th>Status</th><th>Review</th><th>Output</th><th></th></tr></thead>
+<tbody>
+{% for b in books %}
+<tr>
+  <td>{% if b.output_exists %}<input type="checkbox" form="zipform" name="ids" value="{{ b.id }}" aria-label="select {{ b.relative_path }}">{% endif %}</td>
+  <td><a href="/books/{{ b.id }}">{{ b.series or b.title or b.relative_path }}</a><div class="muted small">{{ b.relative_path }}</div></td>
+  <td>{{ b.chapter or '' }}</td>
+  <td>{{ b.direction }}</td>
+  <td><span class="state state-{{ b.job_state }}">{{ b.job_state }}</span></td>
+  <td>{% if b.review_required %}<span class="badge warn">{{ b.review_reasons|join(', ') }}</span>{% endif %}</td>
+  <td>{% if b.output_exists %}<a href="/api/books/{{ b.id }}/download">KFX</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+  <td>
+    {% if writable %}
+    <form method="post" action="/ui/books/{{ b.id }}/convert"><button class="small">Convert</button></form>
+    {% endif %}
+  </td>
+</tr>
+{% else %}
+<tr><td colspan="8" class="muted">No books discovered yet. Run a scan.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% endblock %}

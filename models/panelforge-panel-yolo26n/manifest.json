@@ -1,0 +1,55 @@
+{
+  "schema": "panelforge.inference-model",
+  "version": 1,
+  "id": "leoxs22/manga-panel-detector-yolo26n",
+  "display_name": "Manga panel & text detector (YOLO26-nano)",
+  "source": "https://huggingface.co/leoxs22/manga-panel-detector-yolo26n",
+  "source_revision": "40a2854663d537563cfb95c370288a84c6505b9a",
+  "source_weights_sha256": "73e0fb587ea3afe0d17aa9f0c3b1f5a8001b3ecbc3c77091e0730654b0da9146",
+  "license": "AGPL-3.0",
+  "dataset": "Manga109-s (attribution required for published results)",
+  "input": {
+    "size": 640,
+    "layout": "NCHW",
+    "color": "RGB",
+    "normalization": "[0,1]",
+    "letterbox_fill": 114,
+    "batch": 1
+  },
+  "output": {
+    "name": "output0",
+    "shape": [
+      1,
+      6,
+      8400
+    ],
+    "layout": "cx,cy,w,h,panel_score,text_score"
+  },
+  "classes": [
+    "panel",
+    "text"
+  ],
+  "defaults": {
+    "confidence": 0.25,
+    "iou": 0.5,
+    "panel_class": 0
+  },
+  "files": {
+    "onnx": {
+      "path": "model.onnx",
+      "sha256": "7520bd4a07980d17a83d1ed335452fe1a4ae60c5c70a26bf896c88b9e45d4f9b",
+      "bytes": 9748242
+    },
+    "ncnn_param": {
+      "path": "model.ncnn.param",
+      "sha256": "7d16a792c2421cf6670efc68a77d11fcaa7a9934a2f1bee308cc59ce9229af1e",
+      "bytes": 28237
+    },
+    "ncnn_bin": {
+      "path": "model.ncnn.bin",
+      "sha256": "dc5169b5151c74a97e6970e5ed8f9cc8417009515d3ea40700208cb19be1a7e0",
+      "bytes": 9602112
+    }
+  },
+  "notes": "Exported from the pinned PyTorch weights with Ultralytics 8.4.225, opset 17, raw detection head (end2end/NMS disabled); converted to ncnn with pnnx 20261020. The detection head is decoded and NMS is applied in PanelForge."
+}

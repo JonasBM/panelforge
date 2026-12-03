@@ -1,0 +1,225 @@
+# Operations
+
+## 1. Run locally with Docker
+
+```bash
+docker run -d --name panelforge \
+  --cpus=2 --memory=4g \
+  -p 8080:8080 \
+  -v /srv/panelforge/config:/config \
+  -v /srv/manga:/input/manga:ro \
+  -v /srv/panelforge/books:/output \
+  -v /srv/panelforge/metadata:/metadata \
+  -v /srv/panelforge/work:/work \
+  -e PUID=1000 -e PGID=1000 \
+  -e PANELFORGE_AUTH_TOKEN='a-long-random-token' \
+  -e TZ=America/Sao_Paulo \
+  ghcr.io/jonasbm/panelforge:v0.1.0-rc.1
+```
+
+The default command is `panelforge serve`; the CLI is still available by
+overriding the command (`docker run ... panelforge doctor`, etc.). The image
+runs as PUID/PGID, exposes port 8080 and has an HTTP health check.
+
+First start: open the WebUI, verify the library path, run a scan, then choose
+an automation policy. Default is discovery only.
+
+## 2. Configuration
+
+- `ServiceSettings` defaults: `/config`, `/output`, `/metadata`, `/work`,
+  library `/input/manga` (default direction `rtl`).
+- Environment overrides: `PANELFORGE_CONFIG`, `PANELFORGE_OUTPUT`,
+  `PANELFORGE_METADATA`, `PANELFORGE_WORK`, `PANELFORGE_PORT`,
+  `PANELFORGE_HOST`, `PANELFORGE_AUTH_TOKEN`, `PANELFORGE_LOG_LEVEL`,
+  `PANELFORGE_DETECTOR`, `PANELFORGE_INFERENCE_BACKEND`,
+  `PANELFORGE_INFERENCE_DEVICE`, `PANELFORGE_ALLOW_SOFTWARE_VULKAN`,
+  `PANELFORGE_INFERENCE_FALLBACK_CPU`, `PANELFORGE_MODEL_DIR`,
+  `PANELFORGE_REVIEW_POLICY` (`require` default, `warn`, `full-page`).
+- Persistent settings: `/config/settings.json` (0600). It contains libraries,
+  automation, scan interval, retention, auth token and profile.
+- Library paths/token are normally changed through the settings API
+  (`PUT /api/settings`) or by editing the file while the service is stopped.
+- Do not hardcode host paths in application logic.
+
+Settings updates via API are validated; duplicate ids/paths and invalid
+directions/ports are rejected. Enabling full-library automation without
+`confirm_full_library=true` returns `400` with a job-count estimate.
+
+## 3. Backups
+
+```bash
+# Inside the container or with the CLI on a dev host:
+panelforge backup /config/backups/panelforge-$(date +%F).db
+```
+
+The SQLite backup API is used after `wal_checkpoint(FULL)`, so WAL contents are
+included. The command also copies `settings.json` beside the database. Store
+backups outside the container or on a backed-up appdata share.
+
+Restore:
+
+1. Stop the service.
+2. Restore `panelforge.db` and `settings.json` into `/config`.
+3. Start the service. Migrations run on startup; active jobs are recovered.
+
+If the database is lost entirely:
+
+```bash
+panelforge reindex --config-dir /config
+```
+
+This scans sources (no conversion) and re-attaches outputs from durable
+manifests when source and output checksums match. It never deletes or
+overwrites source files.
+
+## 4. Restart and failure recovery
+
+- Active jobs found at startup are requeued if attempts remain, otherwise
+  failed.
+- A staged publication is finalized when the output file exists and its
+  SHA-256 matches the manifest; otherwise it is left for retry or discarded
+  after the work retention period.
+- Output and metadata publication use temporary files and renames. If a crash
+  happens between output and metadata promotion, the manifest and staging
+  directory let the next startup complete it.
+- A failed reprocessing never deletes the last valid output.
+- Missing sources and output mismatches are marked `needs_review`; they are
+  never deleted automatically.
+- Work directories for successful jobs are removed immediately. Failed job
+  directories are retained for `work_retention_hours` (default 48).
+
+## 5. Queue operations
+
+UI/API: scan, pause/resume worker, cancel, retry. Cancel is cooperative: the
+worker checks the flag between stages; a long detection finishes its current
+stage. On restart, an interrupted job is recovered safely.
+
+One worker processes jobs sequentially. `concurrent processing jobs` can be
+raised only by adding worker processes; the current design uses one to respect
+the 2-CPU / 4-GiB envelope and avoid SQLite contention.
+
+## 6. Health and diagnostics
+
+- `GET /health`: database availability, worker/scanner liveness, counts, last
+  scan, automation state.
+- Covers: automatic exports use ComicInfo `FrontCover` or source page 1;
+  `panelforge convert/export --cover-page N` overrides it. Library thumbnail
+  rendering is device-dependent and still requires physical verification.
+- `GET /api/system`: doctor report (versions, dependencies, paths, CPU/memory,
+  exporter/detector availability), service paths and pause state.
+- `panelforge doctor` remains available for CLI diagnostics.
+- Logs: container stdout/stderr; `/config/logs` is available for future
+  structured logs. The worker runs in a separate process; its logs appear in
+  the container log stream.
+
+## 6a. Optional model inference
+
+The default detector is the CV hybrid (`kumiko`). To use the bundled specialist
+model standalone or the hybrid detector:
+
+```bash
+panelforge convert input.cbz --detector model \
+  --inference-backend onnx-cpu --output out-model.kfx
+panelforge convert input.cbz --detector hybrid \
+  --inference-backend onnx-cpu --output out-hybrid.kfx
+panelforge convert input.cbz --detector hybrid \
+  --inference-backend ncnn-vulkan --output out-vulkan.kfx
+panelforge inference-benchmark /input/manga \
+  --backends onnx-cpu,ncnn-cpu,ncnn-vulkan --output /work/inference-benchmark
+```
+
+`onnx-cpu` is the baseline. NCNN Vulkan uses a hardware Vulkan device only when
+one is visible; Lavapipe/SwiftShader is software and is refused unless
+`--allow-software-vulkan` is set. `--no-inference-fallback` turns the default
+safe CPU fallback into an error. The selected backend, GPU, model revision,
+hashes and settings are recorded in detection metadata and shown by doctor/the
+System page. See `docs/inference.md`.
+
+The image contains `/models` and Vulkan userspace libraries. It does not
+require privileged mode, ROCm or `/dev/kfd`. To use an AMD iGPU, map
+`/dev/dri/renderD128` and give the container access to its group; without that
+access it stays on CPU.
+
+## 7. Resource limits and responsiveness
+
+Tested with two CPU cores, non-root, input read-only:
+
+- 22-page Daemons 0003.1, revised detector, detection only: **15.5 s**,
+  ~313 MiB peak RSS.
+- 19-page HxH 0394, revised detector + KFX export + validation: **9.2 s**,
+  ~313 MiB peak RSS (143 panels).
+- Pepper & Carrot 6-page book: ~1.7 s detection; 15 panels unchanged.
+- Optional ONNX model, 5 chapters / 98 pages: ~94 ms/page, ~488 MiB peak
+  process RSS on the development host. NCNN CPU is ~96 ms/page; local Vulkan
+  (NVIDIA, not the target AMD GPU) was ~88 ms/page. Lavapipe software Vulkan
+  is far slower (~3.4 s/page) and is never selected as hardware.
+- Health requests during conversion remained responsive (separate worker).
+
+OpenCV is limited to one thread and `OMP_NUM_THREADS`/BLAS threads are pinned
+to 1. The worker is a separate process, so conversion does not block the ASGI
+event loop. Re-measure with a representative library before changing limits or
+CPU affinity.
+
+## 8. Upgrades and data compatibility
+
+- Pull a versioned image tag and recreate the container through the Unraid
+  WebUI; keep `/config`, `/output` and `/metadata` mounted.
+- Migrations run on startup and are additive.
+- Unchanged completed books are not mass-requeued; the scanner compares
+  size/mtime/checksum.
+- Detector implementation/model changes invalidate cached automatic panels even
+  when the book has manual overrides. The overrides are preserved and re-applied
+  after fresh detection; use **Redetect** to force this per book.
+- Exporter upgrades regenerate KFX from cached panels without redetection. The
+  current exporter identity is `panelforge-kfx-v2-cover`; books with an older
+  exporter version are marked **re-export required** and can be fixed with a
+  normal Convert. Cover metadata is regenerated from the existing cover page;
+  source page bytes are unchanged.
+- Existing `panels.json` files without a `viewport` remain valid; the viewport
+  defaults to `source`.
+
+## 8b. Visual editor and corrections
+
+- Review page → **Edit panels** opens the canvas editor.
+- Per-page detector candidates are cached in `candidates.json` beside the
+  book metadata; **Build candidates** runs each detector once per book.
+- Corrections are stored in `overrides.json`, keyed to the source SHA-256 and
+  page index, with an atomic revision check. A stale editor gets HTTP 409.
+- Save & re-export queues a normal convert job; the worker uses cached panels +
+  overrides and does not rerun detection. Detector upgrades still apply the
+  overrides after any redetection.
+- `review_policy=require` publishes metadata/previews but withholds the KFX
+  until the page/book is approved. `warn` publishes with warnings;
+  `full-page` converts unresolved pages to intentional full-page views.
+- Preview is simulated viewport geometry, not Kindle rendering.
+
+See [panel-editor.md](panel-editor.md).
+
+## 9. Security model
+
+- Token-protected HTTP Basic for UI/API when configured; read-only mode with
+  no write endpoints otherwise.
+- Public `/health` and `/api/version` only.
+- Downloads and previews resolve database-recorded paths under `/output` and
+  `/metadata`; no client path is accepted.
+- ZIP downloads are written to `/work` and streamed.
+- No Docker socket, no privileged mode, no added capabilities. Optional model Vulkan uses a mapped `/dev/dri` render node, never privileged or ROCm.
+- The source library is mounted read-only and never modified.
+- For internet exposure, put the service behind a TLS reverse proxy with its
+  own authentication; the built-in Basic auth is a LAN baseline.
+
+## 10. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| UI 401 | token configured; Basic auth password equals token |
+| Write buttons disabled/403 | `PANELFORGE_AUTH_TOKEN` not configured |
+| No books discovered | library path mounted at `/input/manga`; file older than `min_file_age_seconds`; scan errors in events |
+| Book stays `discovered` | automation disabled or policy `manual`; use Convert |
+| `source_missing` | source path gone; output preserved; restore source or review |
+| `outdated` | source checksum changed; redetect/reprocess under policy |
+| `needs_review` | open Review → Edit panels; approve page/book, then Save & re-export (or policy `warn`) |
+| Worker not alive | check container logs and `/health`; restart |
+| Disk full | output/work volume space; failed job preserves last output |
+| Huge work usage | retention/cleanup; failed jobs retained by policy |
+| KFX not on Kindle | output exists and checksum matches; transfer by USB/MTP |

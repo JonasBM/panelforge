@@ -1,0 +1,42 @@
+PanelForge
+Copyright (C) 2026 PanelForge contributors
+Licensed under the GNU Affero General Public License v3.0 or later. See LICENSE.
+
+Third-party components:
+
+1. kfxlib (calibre KFX Output plugin)
+   Copyright 2021 John Howell <jhowell@acm.org> and contributors
+   License: GNU General Public License v3
+   Source: https://github.com/dstaley/calibre-kfx-output
+   Vendored under src/panelforge/_vendor/kfxlib/ (unmodified, minus three
+   Kindle Previewer-only authoring modules PanelForge does not use).
+   Full text: src/panelforge/_vendor/kfxlib/COPYING and
+   third_party/calibre_kfx_output/COPYING.
+
+2. Kumiko (official comics panel detector)
+   Copyright (C) 2018 njean42 and contributors
+   License: GNU Affero General Public License v3
+   Source: https://github.com/njean42/kumiko
+   Vendored under src/panelforge/_vendor/kumiko/ (package-relative imports
+   only). Full text: src/panelforge/_vendor/kumiko/LICENSE.
+
+3. YJ symbols table
+   Derived from the KFX shared symbol vocabulary as published by the kckfxgen
+   project (https://github.com/Exhen/kckfxgen), GPL-3.0-or-later.
+
+4. amazon-ion, Apache-2.0; Pillow, HPND; defusedxml, PSF-2.0;
+   NumPy, BSD-3-Clause; opencv-python-headless, Apache-2.0; requests,
+   Apache-2.0; FastAPI, MIT; uvicorn, BSD-3-Clause; Jinja2, BSD-3-Clause;
+   python-multipart, Apache-2.0; onnxruntime, MIT; ncnn, BSD-3-Clause;
+   httpx (test), BSD-3-Clause. These are installed as dependencies, not
+   vendored.
+
+5. Manga panel detector model (leoxs22/manga-panel-detector-yolo26n)
+   Copyright the model authors and contributors
+   License: GNU Affero General Public License v3
+   Source: https://huggingface.co/leoxs22/manga-panel-detector-yolo26n
+   Revision: 40a2854663d537563cfb95c370288a84c6505b9a
+   Training data: Manga109-s. Published or distributed results must clearly
+   indicate use of Manga109-s; dataset images may not be sold or redistributed.
+   Bundled inference artifacts: models/panelforge-panel-yolo26n/
+   Attribution: models/panelforge-panel-yolo26n/NOTICE.

@@ -1,0 +1,313 @@
+# Handover — Phase 1 accepted, Phase 2 revised after device feedback
+
+Date: 2026-12-03. Repository: `https://github.com/JonasBM/panelforge`.
+
+## 1. Bottom line
+
+- **Cover fix (2026-12-03, device-confirmed):** PDOC thumbnail and Guided View
+  passed; EBOK thumbnail failed. Production now uses PDOC with stable ASIN and
+  `$214` thumbnail. Existing outputs are marked for re-export.
+- **Release preparation (2026-12-03):** v0.1.0-rc.1 is prepared locally as
+  `panelforge:v0.1.0-rc.1-local`; the proposed GHCR reference is
+  `ghcr.io/jonasbm/panelforge:v0.1.0-rc.1`. Nothing is committed, pushed,
+  published or deployed. See [release-0.1.0-rc.1.md](release-0.1.0-rc.1.md).
+
+- **Phase 1 is accepted.** Both synthetic PoC KFX files passed the physical
+  Kindle acceptance tests (12th-gen Paperwhite Signature, firmware
+  5.20.2.0.1, non-jailbroken), as reported by the user via the coordinator.
+  The result is recorded separately in
+  [device-validation.md](device-validation.md); no device logs were supplied.
+- The validated exporter is **frozen** and protected by regression tests.
+  Do not replace it with Bokai, KCC, kckfxgen or another exporter without a
+  demonstrated requirement and a new device test.
+- **Phase 2 automatic detection is implemented** as a CPU-only conventional CV
+  hybrid: recursive gutter/whitespace segmentation first, vendored Kumiko
+  fallback, text/credits page classification, book-relative spread detection,
+  deterministic reading order and an explicit review/full-page policy. It
+  produces automatic KFX that passes structural validation.
+- **Physical feedback on the first automatic KFX** (reported via the
+  coordinator) confirmed Guided View works but found merged panels on HxH 0394
+  pages 4/5 and Daemons 0003.1 page 3, plus missing covers. Those files are
+  superseded, not accepted.
+- **The detector and cover handling are revised:** region-level refinement
+  recovers side-by-side and interrupted-gutter panels; review now flags valid
+  unused splits; RTL ordering uses an X-Y cut; the `$424` cover reference is
+  retained and ComicInfo/`--cover-page` selection is supported.
+- **The five chapters were rerun into `~/panelforge-test/results-phase2b/`**:
+  Daemons 0003.1 (103 panels), Daemons 0003.2 (97), HxH 0391 (64), HxH 0394
+  (143), HxH 0398 (134). All are structurally valid; the four annotated
+  feedback pages now match with recall 1.0 and no merges. The revised automatic
+  output has **not** been device-tested. Phase 2 is not accepted until the
+  Kindle test passes.
+- **Optional model inference is implemented (2026-12-02):** ONNX Runtime CPU
+  baseline, NCNN CPU/Vulkan with a pinned AGPL YOLO26-nano panel model, model
+  hashes/revision in detection metadata, doctor/System reporting, Lavapipe
+  detection and safe CPU fallback. Local NVIDIA measurements are not the
+  target AMD iGPU; the Unraid Radeon 610M benchmark is pending.
+- **Visual panel editor (2026-12-03, local only):** the Review WebUI now has a
+  real canvas editor and API. It supports per-page detector candidate
+  switching, activation/zoom rectangle editing, add/move/resize/delete/split/
+  merge, reading order, undo/redo, full-page approval, page/book approval,
+  reset and simulated Guided View preview. `overrides.json` is atomic,
+  checksum-bound, revision-checked and applied after cached and fresh
+  detection. `review_policy` defaults to require-before-publication. Docker RC
+  `panelforge:v0.1.0-rc.1` built and smoke-tested; demo/screenshots are under
+  `~/panelforge-test/results-editor-rc/`.
+- **Multipass audit candidate (2026-12-02):** conservative boundary evidence,
+  framed blank panels, banner/thin removal, dialogue coverage and a targeted
+  second model pass are implemented in `--detector multipass`. Local outputs
+  are in `~/panelforge-test/results-multipass/` (98 pages, 590 panels); the six
+  audit-failure pages are corrected. The expanded evaluation is regression
+  data, not an unseen benchmark. Not device-tested.
+- **Hybrid detection and lossless pages (2026-12-02):** `--detector hybrid`
+  combines YOLO26 ONNX CPU with targeted CV additions/splits/merges, rejects
+  balloon-only and cross-panel proposals, keeps full coordinate precision and
+  uses content-aware balloon viewports. Final local outputs are in
+  `~/panelforge-test/results-hybrid/`: 98 pages, 589 panels, all five KFX
+  structurally valid. The nine-page local annotation set matches 47/47 with
+  0 merged/split/missed, mean IoU 0.920; the crossing balloon on Daemons
+  0003.1 p12 is now contained 1/1. All 98 source page bytes are preserved
+  exactly, including HxH 0398 p12 as lossless PNG. **Not device-tested.**
+- **The persistent service is implemented and tested:** scanner, SQLite queue
+  and history, automation policies, separate worker process, staged
+  cross-filesystem publication, restart reconciliation, manual overrides,
+  backup/reindex, FastAPI/Jinja WebUI and API, health check, service Docker
+  image and updated Unraid template. It has not yet been deployed to Unraid.
+
+## 2. Status by capability
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Phase 1 export structure | **Accepted on device** | user-reported physical test; see device-validation.md |
+| Exporter regression protection | Implemented | `tests/integration/test_poc_fixtures.py` asserts accepted contract |
+| Safe CBZ handling, ComicInfo, RTL/LTR | Implemented, tested | unit/integration tests |
+| Automatic CPU-only detection | Implemented, revised | gutter + region refinement + Kumiko evidence; see detection-quality.md |
+| Automatic panel boundaries on real Western art | Visually validated, no regression | Pepper & Carrot E10, 15 panels/6 pages |
+| Real manga detection | **Revised, annotated regression passing** | five chapters, 541 panels; reported pages recall 1.0 / IoU 0.946 |
+| Automatic RTL ordering | Validated on real manga | all five chapters with direction rtl; previews inspected |
+| Text/credits page handling | Implemented, tested | credits page -> full page, no false panels |
+| Spread detection/splitting | Implemented, book-relative | synthetic spread; landscape books not misclassified |
+| Auto metadata → validated KFX | Implemented, structurally validated | Pepper & Carrot auto KFX; 15 panels |
+| Auto KFX device behaviour | **Not verified** | blocking for Phase 2 acceptance |
+| Real manga detection quality | **Revised; device test pending** | CV 541 panels; YOLO26 570; hybrid 589; local annotations 47/47 |
+| Optional ONNX/NCNN model inference | Implemented, locally benchmarked | model accuracy 27/27 feedback pages; ONNX/NCNN CPU full-precision parity exact |
+| AMD Radeon 610M Vulkan benchmark | Pending on Unraid | map `/dev/dri/renderD128`; run inference-benchmark |
+| Persistent service (scanner/queue/worker/WebUI/API) | **Implemented, tested** | 29 service tests; container service smoke test |
+| Service deployment on Unraid | Not performed | user/ChatGPT coordinate |
+| Hybrid YOLO26 + CV detector | Implemented, locally evaluated | 589 panels; 47/47 local annotations; see hybrid-detection.md |
+| Multipass/conservative detector | Implemented, locally evaluated | regression-protected 584 panels; 129/129 expanded regression set |
+| Visual panel editor + candidates | Implemented, API and browser tested | `docs/panel-editor.md`; Docker RC built |
+| Review-gated publication | Implemented | default require/warn/full-page policies |
+| Lossless PNG / JPEG pass-through | Implemented, verified in KFX | all 98 source pages present byte-for-byte |
+| Manual panel editor UI | Not implemented | overrides JSON pipeline supported |
+| Chapter aggregation / Calibre ingest | Not implemented | later milestones |
+
+## 3. Phase 1 device validation (user-reported)
+
+Target: Kindle Paperwhite Signature Edition, 12th generation, firmware
+5.20.2.0.1, non-jailbroken.
+
+Both `artifacts/poc/PoC-Western.kfx` and `artifacts/poc/PoC-Manga.kfx` passed:
+
+- native custom Guided View;
+- actual panel boundaries, not quadrants;
+- panel navigation in the printed order;
+- LTR and RTL reading;
+- full-page reading;
+- double-page spread display.
+
+The exact exporter structure that passed is now frozen: `CanonicalFormat` 2.0,
+`yj_publisher_panels` in both declaration sites, region → `zoom_target` →
+window → image, page templates without `virtual_panel`, window/image geometry.
+The regression test asserts this contract. See
+[decisions/0002-kfx-export-path.md](decisions/0002-kfx-export-path.md).
+
+## 4. Phase 2 automatic detection
+
+### What was built
+
+- `detection/gutters.py`: recursive X-Y cut on page-background white, with a
+  text/credits classifier and blank-margin filtering.
+- `detection/kumiko.py`: hybrid detector. The conservative gutter result is
+  refined and used when it contains no valid missed split; Kumiko is always
+  run, supplies refinement hints and replaces the gutter set when it finds
+  more panels after a gutter merge was detected. One panel is never counted as
+  a successful multi-panel detection: it becomes a full-page page.
+- `detection/refine.py`: region-level subdivision using paired frame lines,
+  interrupted gutters, single-border interrupted gutters, frame gating and
+  Kumiko hint boxes.
+- `detection/ordering.py`: RTL recursive X-Y-cut order; LTR row order.
+- Optional viewport: CV path uses source + 1.2% page context per side, expanded up to 18% across an interrupted vertical gutter. The model/hybrid path uses content-aware balloon/caption viewports instead.
+- Book-relative spread detection: a wide page is a spread only when it is
+  significantly wider than the book's median page in a portrait book. All-
+  landscape books are not split.
+- CLI: `--detector kumiko`, `detect --previews/--report`, `convert
+  --previews/--report`, batch automatic mode, doctor reports Kumiko/OpenCV.
+- Docker image includes NumPy + OpenCV headless + requests, bundled ONNX/NCNN
+  model artifacts (optional), Vulkan userspace and no PyTorch/CUDA/ROCm runtime.
+
+### Available evaluation
+
+Pepper & Carrot E10 (real, CC-BY 4.0, downloaded via Pannello's benchmark
+script; not committed):
+
+- 6 pages -> 15 automatically detected panels, unchanged after the refinement
+  (no Western regression);
+- P02/P03/P05 panel boundaries and counts match the visible layout;
+- P01/P04 detected 4/3 panels matching the visible bands; the benchmark's
+  labels (6/6) appear to count sub-scenes differently;
+- P06 credits page correctly becomes a text page with no panels;
+- no quadrant fallback;
+- KFX structurally valid. The new refinement is slower; see §5.
+
+Synthetic manga PoC: 10 automatic panels, RTL order correct; page 5
+(overlapping/irregular) and page 7 (single panel on a mostly blank page) are
+flagged for review and read full-page; pages 1/4 full-page/cover; spread page 6
+left half detected. This validates integration
+and fallback policy, not real-manga quality.
+
+Kumiko alone was materially worse on the real pages (merged P01, over-split
+P02/P05, false panels on the credits page), which is why the gutter-first hybrid
+exists. Details and the visual review are in
+[detection-quality.md](detection-quality.md).
+
+## 5. Real manga evaluation (revised)
+
+All five archives are local and were processed into
+`~/panelforge-test/results-phase2b/` with the manga-library default `rtl`.
+The old `~/panelforge-test/results/` is preserved for comparison.
+
+| Chapter | Pages | Panels | Review pages | KFX |
+|---|---:|---:|---|---|
+| Daemons 0003.1 | 22 | 103 | 3, 4, 7, 11 | 12.5 MB, valid |
+| Daemons 0003.2 | 19 | 97 | 8, 10, 12, 16, 17, 18 | 10.6 MB, valid |
+| HxH 0391 | 20 | 64 | 2, 3, 4, 10, 11, 12, 15 | 6.3 MB, valid |
+| HxH 0394 | 19 | 143 | 2, 6, 7, 13, 15, 17 | 5.7 MB, valid |
+| HxH 0398 | 18 | 134 | 5, 6, 9, 11, 12, 13, 14, 17, 18 | 6.0 MB, valid |
+
+Annotated regression pages (HxH 0394 p4/p5/p6, Daemons 0003.1 p3): 27/27
+expected panels matched, 0 merged, 0 split, 0 missed, mean IoU 0.946.
+Before/after composites are in
+`~/panelforge-test/results-phase2b-comparison/`.
+
+Remaining failures are diagonal/borderless action layouts (HxH 0391 stress
+pages), spreads whose central art crosses the gutter, and small legitimate
+inset panels. They remain flagged, not silently segmented. Viewport expansion
+is 1.2% per side normally, and up to 18% across an interrupted vertical
+gutter; the latter deliberately overlaps the neighbouring panel so deep
+cross-boundary dialogue stays readable.
+
+Timing (two CPUs): Daemons 0003.1 detection 15.5 s / ~313 MiB peak; HxH 0394
+detection + KFX export + validation 9.2 s / ~313 MiB peak. The first
+`evaluate_samples.py` run also exports and validates, so its table seconds are
+higher than detection alone.
+
+The exact Kindle test package, hashes, page-specific checks and cover checks
+are in `~/panelforge-test/results-phase2b/KINDLE_TEST.md`. Copyrighted samples
+and generated books remain outside the repository.
+
+## 6. Service foundation
+
+Implemented under `src/panelforge/service/`:
+
+- settings/storage contract, multi-library definitions, auth token;
+- SQLite migrations, book index, durable queue, events;
+- recursive scanner with stability checks, checksum identity, move/missing
+  detection, first-run discovery-only and `manual`/`new`/`auto` policies;
+- separate worker process, cache/override reuse, forced redetect, KFX
+  export/validation, staged publication and restart reconciliation;
+- FastAPI JSON API + server-rendered WebUI (overview, library, queue, review,
+  history, settings, system), KFX downloads and selected-book ZIP;
+- backups via the SQLite backup API, `reindex` after database loss;
+- Docker service mode (`panelforge serve`) with health check and PUID/PGID;
+- updated Unraid template with WebUI port, source/output/metadata/work and
+  auth-token settings.
+
+Docker service smoke test: health reported database/worker/scanner alive, the
+WebUI/API required auth, a queued real chapter completed and produced KFX +
+manifest while `/health` stayed responsive (max ~8 ms).
+
+## 7. Artifacts
+
+Phase 1 (device-validated):
+
+```text
+artifacts/poc/PoC-Western.kfx
+artifacts/poc/PoC-Manga.kfx
+artifacts/poc/VALIDATION.md
+```
+
+Phase 2 (structurally validated, not device-tested):
+
+```text
+artifacts/phase2/PepperCarrot-E10-auto.kfx   real CC-BY Western art, 15 panels
+artifacts/phase2/PoC-Manga-auto.kfx          synthetic RTL, 10 panels
+~/panelforge-test/results/<chapter>/                 previous results (preserved)
+~/panelforge-test/results-phase2b/<chapter>/         revised five chapters
+~/panelforge-test/results-phase2b/<chapter>/previews/ numbered previews
+~/panelforge-test/results-phase2b/KINDLE_TEST.md     revised handover/checks
+~/panelforge-test/results-phase2b-comparison/        before/after page composites
+~/panelforge-test/eval/annotations.json              local manual annotations
+~/panelforge-test/results-inference-benchmark/       ONNX/NCNN CPU/Vulkan benchmark
+models/panelforge-panel-yolo26n/                     pinned optional model artifacts
+```
+
+`artifacts/phase2/README.md` describes transfer and expected sequences for the
+Western/synthetic files.
+
+## 8. Next steps
+
+1. Device-test the revised automatic KFX using
+   `~/panelforge-test/results-phase2b/KINDLE_TEST.md`; start with HxH 0394 and
+   Daemons 0003.1, including pages 4/5/6, page 3, covers, page-1 preservation
+   and order.
+2. Record any boundary/order failures; fix with conventional CV only, keeping
+   the Western and synthetic regression fixtures.
+3. Only after device acceptance, declare Phase 2 complete and promote a
+   release.
+4. Deploy the service through the Unraid WebUI using `docs/unraid.md`; verify
+   first-run discovery-only, auth/read-only mode, scan, manual conversion,
+   automation confirmation, restart recovery, backups and resource limits in
+   production.
+5. Benchmark the optional model on the Unraid AMD iGPU and decide whether it
+   is accurate enough for production; keep the heavier RTX 2070 SUPER worker
+   option only if needed.
+6. Advanced features (manual panel editor UI, chapter aggregation, optional
+   Calibre ingest) later.
+
+## 9. Commands
+
+```bash
+source .venv/bin/activate
+pytest -q
+ruff check src tests scripts
+panelforge doctor
+python scripts/make_poc_fixtures.py
+python scripts/evaluate_samples.py /path/to/samples /path/to/out --convert
+panelforge detect input.cbz --detector kumiko --output panels.json \
+  --previews previews/ --report report.json
+panelforge convert input.cbz --detector kumiko --output out.kfx
+panelforge serve --config-dir /config
+panelforge scan --config-dir /config
+panelforge backup /config/backups/panelforge.db --config-dir /config
+panelforge reindex --config-dir /config
+docker build -t panelforge:local .
+docker run --rm panelforge:local doctor --json
+```
+
+## 10. Evidence language
+
+- "Exporter validated on the Kindle" — true for the two Phase 1 PoC files,
+  user-reported.
+- "Automatic detection produces valid KFX" — structurally true; not device
+  tested.
+- "Automatic detection is good enough for real manga" — **not established**;
+  the annotated regression passes, but the revised KFX is not device-tested.
+- "The reported merges are fixed" — established locally against manual
+  annotations for those four pages; not yet on the device.
+- "Phase 2 accepted" — **false until the revised automatic manga KFX and
+  covers pass on device**.
+- "Service implemented" — true and tested locally; "deployed on Unraid" — false
+  until the user/ChatGPT installs it.
+- "Bokai/KCC/kckfxgen solve the requirement" — they do not; see
+  [research.md](research.md).

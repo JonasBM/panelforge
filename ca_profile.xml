@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Maintainer>
+  <Icon>https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge-icon.png</Icon>
+  <Profile>PanelForge is a beta, local-first CBZ-to-KFX tool for Kindle. It detects real comic/manga panel rectangles and exports native publisher Guided View regions, with a review-gated workflow and a visual panel editor. One Linux container, CPU ONNX inference by default, optional NCNN Vulkan. No cloud AI service, no jailbreak, and the source library is mounted read-only.</Profile>
+  <DonateLink/>
+  <DonateText/>
+</Maintainer>

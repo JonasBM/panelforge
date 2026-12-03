@@ -1,0 +1,13 @@
+Panel detection model attribution
+
+Model: leoxs22/manga-panel-detector-yolo26n
+Source: https://huggingface.co/leoxs22/manga-panel-detector-yolo26n
+Revision: 40a2854663d537563cfb95c370288a84c6505b9a
+License: AGPL-3.0 (see the project LICENSE; the model card was corrected
+from an earlier Apache-2.0 listing to AGPL-3.0).
+Training data: Manga109-s. Published or distributed results must clearly
+indicate use of Manga109-s; its images may not be sold or redistributed.
+
+The exported ONNX and ncnn files in this directory are derived from the
+pinned weights. They are inference artifacts only; no manga pages are
+included.

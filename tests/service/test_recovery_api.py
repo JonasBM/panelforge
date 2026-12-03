@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+import base64
+import json
+import shutil
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from panelforge.service.api import create_app
+from panelforge.service.db import Database
+from panelforge.service.overrides import write_default_overrides
+from panelforge.service.publication import reconcile_publications
+from panelforge.service.worker import process_next
+
+
+def _process(env, action="convert"):
+    book = env.book()
+    env.db.enqueue(book["id"], action=action)
+    return process_next(env.settings, env.db, "test")
+
+
+def test_queue_recovery_after_interruption(env):
+    book = env.book()
+    job_id, _ = env.db.enqueue(book["id"])
+    claimed = env.db.claim_next("test")
+    assert claimed and claimed["state"] == "detecting"
+    assert env.db.recover_interrupted() == [job_id]
+    assert env.db.get_job(job_id)["state"] == "queued"
+    assert process_next(env.settings, env.db, "test")["state"] in {
+        "completed", "completed_with_warnings"
+    }
+
+
+def test_cancel_queued(env):
+    book = env.book()
+    job_id, _ = env.db.enqueue(book["id"])
+    assert env.db.cancel_job(job_id) == "cancelled"
+    assert env.db.get_job(job_id)["state"] == "cancelled"
+    assert env.db.get_book(book["id"])["job_state"] == "cancelled"
+
+
+def test_retry_failed_job(env):
+    book = env.book()
+    job_id, _ = env.db.enqueue(book["id"])
+    env.db.claim_next("test")
+    assert env.db.fail_job(job_id, "boom", retryable=False) == "failed"
+    assert env.db.retry_job(job_id) == job_id
+    assert env.db.get_job(job_id)["state"] == "queued"
+
+
+def test_manual_override_survives_reexport(env):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    book = env.db.get_book(env.book()["id"])
+    meta = env.settings.metadata_dir / book["metadata_relpath"]
+    write_default_overrides(
+        meta / "overrides.json", book["source_sha256"],
+        [{"index": 0, "mode": "full-page"}],
+    )
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    panels = json.loads((meta / "panels.json").read_text())
+    assert panels["pages"][0]["panels"] == []
+    assert (meta / "overrides.json").is_file()
+
+
+def test_reuse_without_detection(env, monkeypatch):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    from panelforge.service import worker
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("detection should not run")
+
+    monkeypatch.setattr(worker.KumikoDetector, "detect", fail)
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+
+
+def test_publication_reconcile_finalizes_staging(env):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    book = env.db.get_book(env.book()["id"])
+    meta = env.settings.metadata_dir / book["metadata_relpath"]
+    staging = meta / ".staging-test-1"
+    shutil.copytree(meta, staging)
+    manifest = json.loads((staging / "manifest.json").read_text())
+    manifest["status"] = "staging"
+    (staging / "manifest.json").write_text(json.dumps(manifest))
+    messages = reconcile_publications(env.settings, env.db)
+    assert any("finalized" in m for m in messages)
+    assert not staging.exists()
+    assert json.loads((meta / "manifest.json").read_text())["status"] == "complete"
+
+
+def test_missing_output_is_flagged(env):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    book = env.db.get_book(env.book()["id"])
+    (env.settings.output_dir / book["output_relpath"]).unlink()
+    reconcile_publications(env.settings, env.db)
+    book = env.db.get_book(book["id"])
+    assert book["job_state"] == "needs_review"
+    assert "output file missing" in book["review_reasons"]
+
+
+def test_backup_and_reopen(env, tmp_path):
+    env.db.enqueue(env.book()["id"])
+    destination = tmp_path / "backup.db"
+    env.db.backup(destination)
+    conn = Database(destination)
+    assert conn.migrate() == 1
+    assert conn.overview_counts()["books"] == 1
+
+
+def _client(env, token=""):
+    env.settings.auth_token = token
+    env.settings.save()
+    app = create_app(env.settings, start_services=False)
+    return TestClient(app)
+
+
+def _basic(token):
+    return {"Authorization": "Basic " + base64.b64encode(f"u:{token}".encode()).decode()}
+
+
+def test_api_reads_and_write_auth(env):
+    with _client(env) as c:
+        assert c.get("/health").status_code == 200
+        assert c.get("/").status_code == 200
+        assert c.get("/api/books").status_code == 200
+        assert c.post(f"/api/books/{env.book()['id']}/convert").status_code == 403
+    with _client(env, "secret") as c:
+        assert c.get("/api/books").status_code == 401
+        assert c.get("/api/books", headers=_basic("secret")).status_code == 200
+        r = c.post(f"/api/books/{env.book()['id']}/convert", headers=_basic("secret"))
+        assert r.status_code == 200
+        assert r.json()["job_id"]
+
+
+def test_api_download_and_path_safety(env):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    book = env.db.get_book(env.book()["id"])
+    with _client(env, "secret") as c:
+        r = c.get(f"/api/books/{book['id']}/download", headers=_basic("secret"))
+        assert r.status_code == 200 and len(r.content) > 1000
+        assert r.headers["x-content-sha256"] == book["output_sha256"]
+        assert c.get(f"/api/books/{book['id']}/previews/1",
+                     headers=_basic("secret")).status_code == 200
+        assert c.get(f"/api/books/{book['id']}/previews/9999",
+                     headers=_basic("secret")).status_code == 404
+        # Query path traversal is impossible: page is an integer and files are
+        # resolved from the DB metadata dir.
+        r = c.get(f"/api/books/{book['id']}/previews/..%2F..%2Fetc%2Fpasswd",
+                  headers=_basic("secret"))
+        assert r.status_code in {404, 422}
+
+
+def test_api_zip_download(env):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    book = env.db.get_book(env.book()["id"])
+    with _client(env, "secret") as c:
+        r = c.get(f"/api/download/zip?ids={book['id']}", headers=_basic("secret"))
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "application/zip"
+        assert len(r.content) > 1000
+
+
+def test_api_settings_auto_confirmation(env):
+    with _client(env, "secret") as c:
+        payload = {
+            "automation_enabled": True,
+            "libraries": [
+                {**lib.to_dict(), "automation": "auto"}
+                for lib in env.settings.libraries
+            ],
+        }
+        r = c.put("/api/settings", headers=_basic("secret"), json=payload)
+        assert r.status_code == 400
+        payload["confirm_full_library"] = True
+        r = c.put("/api/settings", headers=_basic("secret"), json=payload)
+        assert r.status_code == 200
+        assert r.json()["settings"]["automation_enabled"] is True
+
+
+def test_reindex_restores_output_after_database_loss(env):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    output_rel = env.db.get_book(env.book()["id"])["output_relpath"]
+    env.db.path.unlink()
+    # WAL/SHM companions are irrelevant after the main database is replaced.
+    for suffix in ("-wal", "-shm"):
+        Path(str(env.db.path) + suffix).unlink(missing_ok=True)
+    db = Database(env.db.path)
+    db.migrate()
+    from panelforge.service.reindex import reindex
+
+    result = reindex(env.settings, db)
+    assert result["recovered"] == 1
+    books = db.list_books()
+    assert len(books) == 1
+    assert books[0]["output_relpath"] == output_rel
+    assert books[0]["job_state"] in {"completed", "completed_with_warnings"}

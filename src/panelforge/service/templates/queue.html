@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Queue — PanelForge{% endblock %}
+{% block content %}
+<h1>Queue</h1>
+<p>Queued: {{ counts.queued }} · Active: {{ counts.active }} · Failed: {{ counts.failed }} · Worker: <strong>{{ 'paused' if paused else 'running' }}</strong></p>
+{% if writable %}
+<div class="actions">
+  <form method="post" action="/ui/scan"><button>Scan now</button></form>
+  <form method="post" action="/ui/queue/pause"><input type="hidden" name="paused" value="{{ '0' if paused else '1' }}"><button>{{ 'Resume' if paused else 'Pause' }}</button></form>
+  <form method="post" action="/ui/queue/clear"><button>Clear completed/finished jobs</button></form>
+</div>
+{% endif %}
+<table>
+<thead><tr><th>Job</th><th>Book</th><th>State</th><th>Stage</th><th>Progress</th><th>Attempts</th><th>Error</th><th></th></tr></thead>
+<tbody>
+{% for j in jobs %}
+<tr>
+  <td>{{ j.id }}</td>
+  <td><a href="/books/{{ j.book_id }}">{{ j.title or j.relative_path }}</a></td>
+  <td><span class="state state-{{ j.state }}">{{ j.state }}</span></td>
+  <td>{{ j.stage or '' }}</td>
+  <td>{{ (j.progress * 100)|round(0) }}%</td>
+  <td>{{ j.attempts }}/{{ j.max_attempts }}</td>
+  <td class="small">{{ j.error or '' }}</td>
+  <td>
+    {% if writable and j.state == 'queued' %}
+    <form method="post" action="/ui/jobs/{{ j.id }}/priority" style="display:inline"><input type="hidden" name="delta" value="1"><button class="small" title="raise priority">↑</button></form>
+    <form method="post" action="/ui/jobs/{{ j.id }}/priority" style="display:inline"><input type="hidden" name="delta" value="-1"><button class="small" title="lower priority">↓</button></form>
+    {% endif %}
+    {% if writable and j.state in ['queued','detecting','exporting','validating','publishing'] %}
+    <form method="post" action="/ui/jobs/{{ j.id }}/cancel"><button class="small danger">Cancel</button></form>
+    {% elif writable and j.state in ['failed','cancelled','interrupted'] %}
+    <form method="post" action="/ui/jobs/{{ j.id }}/retry"><button class="small">Retry</button></form>
+    {% endif %}
+  </td>
+</tr>
+{% else %}<tr><td colspan="8" class="muted">Queue is empty.</td></tr>{% endfor %}
+</tbody></table>
+{% endblock %}

@@ -1,0 +1,85 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>PanelForge</Name>
+  <Repository>ghcr.io/jonasbm/panelforge:v0.1.0-rc.1</Repository>
+  <Registry>https://github.com/JonasBM/panelforge/pkgs/container/panelforge</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/JonasBM/panelforge/issues</Support>
+  <Project>https://github.com/JonasBM/panelforge</Project>
+  <Overview>PanelForge turns CBZ manga and comics into Kindle KFX files with genuine publisher-defined Guided View regions.&#13;
+&#13;
+This template runs the persistent service (WebUI + API + scanner + queue + worker). Discovered books are NOT converted by default: the first run is discovery-only. Enable automation deliberately in Settings; enabling full-library automation requires confirmation.&#13;
+&#13;
+Set PANELFORGE_AUTH_TOKEN to enable write actions and protect the UI/API. Without it the UI is read-only. Direct USB/MTP transfer of generated KFX is supported; Send to Kindle is not required.&#13;
+&#13;
+Measured use is under the 2 CPU / 4 GiB limits (22-page chapter detection: ~15.5 s, ~313 MiB peak; 19-page detection + KFX + validation: ~9.2 s). Optional ONNX/NCNN panel-model inference is CPU by default; Vulkan can use an optional /dev/dri render device when mapped in the WebUI. Do not assume cache-preferred shares are physically on SSD. PanelForge never modifies the source library.&#13;
+&#13;
+Beta release: PDOC Guided View and the library cover thumbnail were confirmed on a Kindle Paperwhite Signature Edition 12th generation running firmware 5.20.2.0.1. Automatic detection remains review-gated by default; approve pages in the visual editor before publishing.</Overview>
+  <Category>MediaApp:Books</Category>
+  <Beta>true</Beta>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge-icon.png</Icon>
+  <ExtraParams>--restart=unless-stopped --cpus=2 --memory=4g</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+
+  <Config Name="WebUI port" Target="8080" Default="8080" Mode="tcp"
+          Description="Container WebUI/API port. Remap on the host if 8080 is in use."
+          Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/panelforge" Mode="rw"
+          Description="Settings, SQLite database, logs and backups" Type="Path" Display="always"
+          Required="true" Mask="false">/mnt/user/appdata/panelforge</Config>
+
+  <Config Name="Manga library (read-only)" Target="/input/manga" Default="/mnt/user/manga" Mode="ro"
+          Description="Source comic/manga library. Mounted read-only; PanelForge never modifies it."
+          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/manga</Config>
+
+  <Config Name="KFX output" Target="/output" Default="/mnt/user/panelforge/books" Mode="rw"
+          Description="Finalized, validated KFX books" Type="Path" Display="always"
+          Required="true" Mask="false">/mnt/user/panelforge/books</Config>
+
+  <Config Name="Metadata" Target="/metadata" Default="/mnt/user/panelforge/metadata" Mode="rw"
+          Description="Durable panel metadata, manifests, reports, overrides and review previews"
+          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/panelforge/metadata</Config>
+
+  <Config Name="Work" Target="/work" Default="/mnt/user/appdata/panelforge/work" Mode="rw"
+          Description="Disposable job workspaces, downloads and intermediates; cleaned by retention"
+          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/panelforge/work</Config>
+
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="Run as this UID (Unraid nobody = 99)"
+          Type="Variable" Display="always" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Run as this GID (Unraid users = 100)"
+          Type="Variable" Display="always" Required="true" Mask="false">100</Config>
+  <Config Name="Timezone" Target="TZ" Default="America/Sao_Paulo" Mode="" Description="Container timezone"
+          Type="Variable" Display="always" Required="false" Mask="false">America/Sao_Paulo</Config>
+  <Config Name="Auth token" Target="PANELFORGE_AUTH_TOKEN" Default="" Mode=""
+          Description="Required for write actions and to protect the UI/API. Use a long random value."
+          Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Port (application)" Target="PANELFORGE_PORT" Default="8080" Mode=""
+          Description="Application listen port inside the container (keep in sync with the WebUI port mapping)."
+          Type="Variable" Display="advanced" Required="false" Mask="false">8080</Config>
+  <Config Name="Detector" Target="PANELFORGE_DETECTOR" Default="multipass" Mode=""
+          Description="multipass (recommended), kumiko, model or hybrid"
+          Type="Variable" Display="advanced" Required="false" Mask="false">kumiko</Config>
+  <Config Name="Review policy" Target="PANELFORGE_REVIEW_POLICY" Default="require" Mode=""
+          Description="require (default; hold KFX until pages are approved), warn (publish with warnings) or full-page (safe fallback for unresolved pages)."
+          Type="Variable" Display="advanced" Required="false" Mask="false">require</Config>
+  <Config Name="Inference backend" Target="PANELFORGE_INFERENCE_BACKEND" Default="onnx-cpu" Mode=""
+          Description="Model backend: onnx-cpu (baseline), ncnn-cpu, ncnn-vulkan or auto"
+          Type="Variable" Display="advanced" Required="false" Mask="false">onnx-cpu</Config>
+  <Config Name="Allow software Vulkan" Target="PANELFORGE_ALLOW_SOFTWARE_VULKAN" Default="false" Mode=""
+          Description="Allow Lavapipe/software Vulkan. Leave false to fall back to CPU unless a hardware GPU is available."
+          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Default manga direction" Target="PANELFORGE_INPUT_MANGA" Default="/input/manga" Mode=""
+          Description="Default manga library path (also configurable in settings.json)."
+          Type="Variable" Display="advanced" Required="false" Mask="false">/input/manga</Config>
+</Container>

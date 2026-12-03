@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}PanelForge{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" type="image/png" href="/static/favicon.png">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><img class="brand-logo" src="/static/panelforge-icon.png" alt="">PanelForge</a>
+  <nav>
+    <a href="/" class="{{ 'active' if active == 'overview' else '' }}">Overview</a>
+    <a href="/library" class="{{ 'active' if active == 'library' else '' }}">Library</a>
+    <a href="/queue" class="{{ 'active' if active == 'queue' else '' }}">Queue</a>
+    <a href="/review" class="{{ 'active' if active == 'review' else '' }}">Review</a>
+    <a href="/history" class="{{ 'active' if active == 'history' else '' }}">History</a>
+    <a href="/settings" class="{{ 'active' if active == 'settings' else '' }}">Settings</a>
+    <a href="/system" class="{{ 'active' if active == 'system' else '' }}">System</a>
+  </nav>
+  <div class="topmeta">
+    <span>v{{ version }}</span>
+    {% if auth_required %}<span class="badge">auth</span>{% else %}<span class="badge warn">read-only</span>{% endif %}
+    <span class="muted">last scan: {{ last_scan or 'never' }}</span>
+  </div>
+</header>
+{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer>PanelForge {{ version }} — native Kindle KFX Guided View</footer>
+</body>
+</html>
