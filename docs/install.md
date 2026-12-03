@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.2`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.3`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -22,7 +22,9 @@ WebUI (Docker → Add Container → template URL) or use the Docker command belo
 4. Keep PUID=99, PGID=100 unless your share permissions require otherwise.
 5. Do not enable privileged mode. Vulkan is optional and off by default; map
    `/dev/dri/renderD128` only if you deliberately want NCNN Vulkan.
-6. On first start, only discovery runs. Open the WebUI, review settings, then
+6. On first start, the setup screen shows **Enforce strong passwords** enabled
+   by default (12 characters minimum); administrators can change this under
+   **Settings → Security**. Only discovery runs otherwise. Open the WebUI, review settings, then
    convert books manually or enable an automation policy.
 
 The generic template is `unraid/panelforge.xml`; the repository profile is
@@ -102,7 +104,7 @@ Logs must not contain passwords, hashes, session secrets or legacy tokens.
 
 - `ghcr.io/jonasbm/panelforge:latest` follows the latest tested release intended
   for normal use. Development commits never advance it.
-- Version-specific tags (for example `v0.1.0-rc.2`) are immutable deployment
+- Version-specific tags (for example `v0.1.0-rc.3`) are immutable deployment
   pins for reproducible installs and rollback.
 - Commit tags (`sha-...`) are also published for traceability.
 - Pin a version-specific tag in production; use `latest` only when you intend

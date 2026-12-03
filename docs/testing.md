@@ -21,7 +21,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Current suite: **123 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
+Current suite: **125 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
 
 - coordinate normalisation, window/image inversion, aspect checks;
 - optional viewport expansion, containment validation and JSON round trip;
@@ -38,6 +38,7 @@ Current suite: **123 tests passed** (core, refinement, hybrid, exporter and pers
 - conservative light-gutter boundary evidence, framed blank-strip
   preservation, unsupported-division merging, and dialogue/SFX/banner
   classification;
+- configurable strong-password policy at setup and Settings → Security;
 - PDOC cover metadata, `$214` thumbnail resource, stable ASIN/content_id,
   exporter version and source-page preservation;
 - editor API, page-image serving, revision-conflict rejection, approval,

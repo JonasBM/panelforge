@@ -93,7 +93,7 @@ docker run -d --name panelforge \
 ```
 
 `latest` follows the latest tested release. Pin a version-specific tag such as
-`v0.1.0-rc.2` for reproducible deployments and rollback. Open `http://host:8080`.
+`v0.1.0-rc.3` for reproducible deployments and rollback. Open `http://host:8080`.
 The first run is discovery-only; set automation in
 Settings. The default installation uses a first-run administrator account and
 Argon2id password login. See
@@ -237,7 +237,7 @@ installation.
 - [docs/hybrid-detection.md](docs/hybrid-detection.md) — YOLO26 + CV hybrid, content-aware viewports, precision and lossless pages
 - [docs/multipass-detection.md](docs/multipass-detection.md) — conservative boundary evidence, dialogue coverage, multi-pass benchmark
 - [docs/panel-editor.md](docs/panel-editor.md) — visual editor, overrides, candidates, review policy and Docker/browser tests
-- [docs/release-0.1.0-rc.2.md](docs/release-0.1.0-rc.2.md) — pre-release handover, security, defaults and limitations
+- [docs/release-0.1.0-rc.3.md](docs/release-0.1.0-rc.3.md) — pre-release handover, security, defaults and limitations
 - [docs/install.md](docs/install.md) — public beta installation, Unraid/CA, Docker and upgrade guidance
 - [docs/auth.md](docs/auth.md) — first-run setup, Argon2id login, sessions, CSRF and password reset
 - [docs/cover-thumbnail-test.md](docs/cover-thumbnail-test.md) — PDOC cover thumbnail and stable identifier fix

@@ -31,6 +31,8 @@ def test_first_run_setup_login_csrf_and_password_change(env):
         setup = client.get("/setup")
         assert setup.status_code == 200
         assert "Create administrator" in setup.text
+        assert 'name="enforce_strong_passwords"' in setup.text
+        assert 'name="enforce_strong_passwords" checked' in setup.text
 
         denied = client.post(
             "/setup",
@@ -117,3 +119,61 @@ def test_password_reset_updates_hash(env):
     assert "$argon2id$" in after
     assert auth.verify_password("admin", "reset long password")
     assert not auth.verify_password("admin", "initial long password")
+
+
+def test_password_policy_can_be_disabled_at_setup_and_changed_in_security(env):
+    with _app(env) as client:
+        token = (env.settings.config_dir / "setup-token").read_text().strip()
+        created = client.post(
+            "/setup",
+            data={
+                "setup_token": token, "username": "admin",
+                "password": "short", "confirm": "short",
+                "enforce_strong_passwords_present": "1",
+            },
+            follow_redirects=False,
+        )
+        assert created.status_code == 303
+        auth = AuthManager(env.settings)
+        assert auth.enforce_strong_passwords is False
+        assert auth.verify_password("admin", "short")
+        data = client.get("/api/auth/status").json()
+        assert data["enforce_strong_passwords"] is False
+
+        security = client.get("/settings/security")
+        assert security.status_code == 200
+        csrf = _csrf(security.text)
+        saved = client.post(
+            "/ui/settings/security",
+            data={"enforce_strong_passwords": "on", "_csrf": csrf},
+            follow_redirects=False,
+        )
+        assert saved.status_code == 303
+        assert AuthManager(env.settings).enforce_strong_passwords is True
+
+        account = client.get("/account/password")
+        csrf = _csrf(account.text)
+        short = client.post(
+            "/account/password",
+            data={"current": "short", "new": "tiny", "confirm": "tiny", "_csrf": csrf},
+        )
+        assert "at least 12 characters" in short.text
+
+
+def test_password_policy_applies_to_local_reset(env):
+    env.settings.auth_token = ""
+    env.settings.save()
+    auth = AuthManager(env.settings)
+    auth.ensure_files()
+    auth.create_admin("admin", "short", enforce_strong_passwords=False)
+    auth.reset_password("tiny")
+    assert auth.verify_password("admin", "tiny")
+    auth.set_password_policy(True)
+    try:
+        auth.reset_password("still tiny")
+    except Exception as exc:
+        assert "at least 12 characters" in str(exc)
+    else:
+        raise AssertionError("weak reset password was accepted")
+    auth.reset_password("this is a long password")
+    assert auth.verify_password("admin", "this is a long password")

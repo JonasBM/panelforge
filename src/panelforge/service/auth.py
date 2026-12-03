@@ -41,8 +41,10 @@ def _atomic_write(path: Path, data: str, mode: int = 0o600) -> None:
     os.replace(tmp, path)
 
 
-def validate_password(password: str) -> None:
-    if len(password) < MIN_PASSWORD_LENGTH:
+def validate_password(password: str, *, enforce_strong: bool = True) -> None:
+    if not password:
+        raise InputError("password must not be empty")
+    if enforce_strong and len(password) < MIN_PASSWORD_LENGTH:
         raise InputError(f"password must be at least {MIN_PASSWORD_LENGTH} characters")
     if len(password) > MAX_PASSWORD_LENGTH:
         raise InputError("password is too long")
@@ -73,6 +75,13 @@ class AuthManager:
     def username(self) -> str | None:
         record = self._load()
         return str(record.get("username")) if record else None
+
+    @property
+    def enforce_strong_passwords(self) -> bool:
+        record = self._load()
+        if not record:
+            return True
+        return bool(record.get("enforce_strong_passwords", True))
 
     def _load(self) -> dict[str, Any] | None:
         if not self.auth_path.is_file():
@@ -124,19 +133,22 @@ class AuthManager:
         expected = self.setup_token
         return bool(expected and supplied and hmac.compare_digest(str(supplied), expected))
 
-    def create_admin(self, username: str, password: str) -> None:
+    def create_admin(
+        self, username: str, password: str, *, enforce_strong_passwords: bool = True
+    ) -> None:
         if self.admin_exists:
             raise InputError("administrator already exists")
         username = username.strip()
         if not username or len(username) > 64 or any(c.isspace() for c in username):
             raise InputError("username must be 1-64 characters without whitespace")
-        validate_password(password)
+        validate_password(password, enforce_strong=enforce_strong_passwords)
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         payload = {
             "schema": AUTH_SCHEMA,
             "version": AUTH_VERSION,
             "username": username,
             "password_hash": self.hasher.hash(password),
+            "enforce_strong_passwords": bool(enforce_strong_passwords),
             "created_at": now,
             "updated_at": now,
         }
@@ -158,7 +170,9 @@ class AuthManager:
             raise InputError("administrator account does not exist")
         if not self.verify_password(str(record["username"]), current_password):
             raise InputError("current password is incorrect")
-        validate_password(new_password)
+        validate_password(
+            new_password, enforce_strong=self.enforce_strong_passwords
+        )
         record["password_hash"] = self.hasher.hash(new_password)
         record["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         _atomic_write(self.auth_path, json.dumps(record, indent=2) + "\n")
@@ -167,7 +181,18 @@ class AuthManager:
         record = self._load()
         if not record:
             raise InputError("administrator account does not exist")
-        validate_password(new_password)
+        validate_password(
+            new_password, enforce_strong=self.enforce_strong_passwords
+        )
         record["password_hash"] = self.hasher.hash(new_password)
+        record["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        _atomic_write(self.auth_path, json.dumps(record, indent=2) + "\n")
+
+
+    def set_password_policy(self, enforce_strong_passwords: bool) -> None:
+        record = self._load()
+        if not record:
+            raise InputError("administrator account does not exist")
+        record["enforce_strong_passwords"] = bool(enforce_strong_passwords)
         record["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         _atomic_write(self.auth_path, json.dumps(record, indent=2) + "\n")

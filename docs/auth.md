@@ -1,6 +1,6 @@
 # Authentication and sessions
 
-PanelForge v0.1.0-rc.2 uses an application-managed administrator account by
+PanelForge v0.1.0-rc.3 uses an application-managed administrator account by
 default. No password or password hash is stored in Docker environment variables,
 the Unraid template, the settings API or logs.
 
@@ -45,6 +45,20 @@ The file is mode 0600 and is never returned by the settings API.
   rotates the session/CSRF token.
 - `/api/auth/status` reports setup/admin/legacy/authenticated state; it never
   returns a hash or password.
+
+## Password strength policy
+
+The administrator policy is persisted in `auth.json` as
+`enforce_strong_passwords` and defaults to enabled.
+
+- Enabled: passwords must be at least 12 characters.
+- Disabled: any non-empty password is accepted.
+- First-run setup shows the checkbox enabled by default.
+- Administrators can change it under **Settings → Security**.
+- The policy applies to account creation, password changes and local CLI resets.
+- Existing accounts without the field are treated as enabled.
+- No Docker environment variable is added for this policy; Argon2id hashing,
+  sessions and CSRF protection are unchanged.
 
 ## Password reset
 

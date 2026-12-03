@@ -340,6 +340,7 @@ def create_app(
             "legacy_token": bool(auth.legacy_token),
             "authenticated": bool(user or (auth.legacy_token and _auth_ok(request, auth.legacy_token))),
             "username": user or auth.username,
+            "enforce_strong_passwords": auth.enforce_strong_passwords,
         }
 
     @app.get("/setup", response_class=HTMLResponse)
@@ -362,6 +363,10 @@ def create_app(
         username = str(form.get("username", "admin")).strip()
         password = str(form.get("password", ""))
         confirm = str(form.get("confirm", ""))
+        enforce = (
+            str(form.get("enforce_strong_passwords_present", "")) != "1"
+            or form.get("enforce_strong_passwords") is not None
+        )
         error = None
         if not auth.verify_setup_token(str(form.get("setup_token", ""))):
             error = "Invalid setup token. Read it from the setup-token file in /config."
@@ -369,7 +374,9 @@ def create_app(
             error = "Passwords do not match."
         else:
             try:
-                auth.create_admin(username, password)
+                auth.create_admin(
+                    username, password, enforce_strong_passwords=enforce
+                )
             except Exception as exc:
                 error = str(exc)
             else:
@@ -419,6 +426,7 @@ def create_app(
         return render(
             request, "account.html", "account",
             error=None, message=None, admin_exists=auth.admin_exists,
+            enforce_strong_passwords=auth.enforce_strong_passwords,
             legacy_token=bool(auth.legacy_token),
         )
 
@@ -446,8 +454,40 @@ def create_app(
         return render(
             request, "account.html", "account",
             error=error, message=message, admin_exists=auth.admin_exists,
+            enforce_strong_passwords=auth.enforce_strong_passwords,
             legacy_token=bool(auth.legacy_token),
         )
+
+    @app.get("/settings/security", response_class=HTMLResponse,
+             dependencies=[Depends(_require_read)])
+    def ui_security(request: Request) -> HTMLResponse:
+        return render(
+            request, "security.html", "settings",
+            admin_exists=auth.admin_exists,
+            enforce_strong_passwords=auth.enforce_strong_passwords,
+            error=None,
+        )
+
+    @app.post("/ui/settings/security", response_class=HTMLResponse,
+              dependencies=[Depends(_require_write)])
+    async def ui_security_post(request: Request) -> HTMLResponse:
+        form = await request.form()
+        if not auth.admin_exists:
+            return render(
+                request, "security.html", "settings",
+                admin_exists=False, enforce_strong_passwords=True,
+                error="No administrator account exists.",
+            )
+        try:
+            auth.set_password_policy(form.get("enforce_strong_passwords") is not None)
+        except Exception as exc:
+            return render(
+                request, "security.html", "settings",
+                admin_exists=True,
+                enforce_strong_passwords=auth.enforce_strong_passwords,
+                error=str(exc),
+            )
+        return RedirectResponse("/settings/security?msg=security+policy+saved", status_code=303)
 
     # ---- public ----------------------------------------------------
 

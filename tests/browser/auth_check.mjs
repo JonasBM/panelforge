@@ -14,6 +14,9 @@ const context = await browser.newContext({ viewport: { width: 1200, height: 900 
 const page = await context.newPage();
 
 await page.goto(`${base}/setup`, { waitUntil: "networkidle" });
+if (!(await page.isChecked('input[name="enforce_strong_passwords"]'))) {
+  throw new Error("strong-password policy is not enabled by default");
+}
 await page.fill('input[name="setup_token"]', setupToken);
 await page.fill('input[name="username"]', "admin");
 await page.fill('input[name="password"]', password);
@@ -24,6 +27,17 @@ if (!(await page.locator("text=admin").count())) throw new Error("admin session 
 let status = await context.request.get(`${base}/api/books`);
 if (status.status() !== 200) throw new Error(`setup session API failed: ${status.status()}`);
 await page.screenshot({ path: `${shots}/01-setup-complete.png`, fullPage: true });
+
+// Administrator can change the password policy in Settings → Security.
+await page.goto(`${base}/settings/security`, { waitUntil: "networkidle" });
+if (!(await page.isChecked('input[name="enforce_strong_passwords"]'))) {
+  throw new Error("security policy not enabled after setup");
+}
+await page.uncheck('input[name="enforce_strong_passwords"]');
+await page.click('form[action="/ui/settings/security"] button[type="submit"]');
+await page.waitForURL(/\/settings\/security/);
+let authStatus = await (await context.request.get(`${base}/api/auth/status`)).json();
+if (authStatus.enforce_strong_passwords !== false) throw new Error("password policy did not persist");
 
 await page.goto(`${base}/account/password`, { waitUntil: "networkidle" });
 await page.fill('input[name="current"]', password);

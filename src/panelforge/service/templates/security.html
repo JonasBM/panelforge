@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Security — PanelForge{% endblock %}
+{% block content %}
+<p><a href="/settings">← Settings</a></p>
+<h1>Security</h1>
+<div class="panel">
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+{% if not admin_exists %}
+<p class="muted">No administrator account exists. Administrator password policy is unavailable while legacy token authentication is active.</p>
+{% else %}
+<form method="post" action="/ui/settings/security">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <p><label><input type="checkbox" name="enforce_strong_passwords" {{ 'checked' if enforce_strong_passwords else '' }}> Enforce strong passwords (at least 12 characters)</label></p>
+  <p class="small muted">This applies to administrator password creation, changes and local resets. Disabling accepts any non-empty password. Argon2id hashing and session security are unchanged.</p>
+  <button type="submit">Save security policy</button>
+</form>
+{% endif %}
+</div>
+{% endblock %}

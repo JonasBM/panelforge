@@ -10,7 +10,9 @@
     <p><label>Username <input name="username" value="admin" autocomplete="username" required></label></p>
     <p><label>Password <input type="password" name="password" autocomplete="new-password" required></label></p>
     <p><label>Confirm password <input type="password" name="confirm" autocomplete="new-password" required></label></p>
-    <p class="small muted">Use at least 12 characters. Only a salted Argon2id hash is stored.</p>
+    <input type="hidden" name="enforce_strong_passwords_present" value="1">
+    <p><label><input type="checkbox" name="enforce_strong_passwords" checked> Enforce strong passwords (at least 12 characters)</label></p>
+    <p class="small muted">Only a salted Argon2id hash is stored.</p>
     <button type="submit">Create administrator</button>
   </form>
 </div>

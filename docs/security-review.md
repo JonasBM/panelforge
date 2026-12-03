@@ -1,4 +1,4 @@
-# Production security review — v0.1.0-rc.2
+# Production security review — v0.1.0-rc.3
 
 Date: 2026-12-03. Scope: FastAPI service, WebUI editor, service/worker, Docker.
 
@@ -25,6 +25,15 @@ Date: 2026-12-03. Scope: FastAPI service, WebUI editor, service/worker, Docker.
 - Basic credentials are not accepted from a cross-origin browser POST.
 - The reverse proxy must preserve the public Host header when it sits in front
   of the service. No CORS middleware is enabled.
+
+## Password policy
+
+The first-run setup has **Enforce strong passwords** enabled by default
+(12-character minimum). Administrators can disable it under Settings → Security;
+any non-empty password is then accepted. The policy is persisted with the
+administrator record, applies to creation, change and local reset, and defaults
+to enabled for existing records missing the field. Argon2id hashing, sessions
+and CSRF behavior are unchanged. No new environment variable is introduced.
 
 ## Password/token handling and logs
 

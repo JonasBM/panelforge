@@ -196,7 +196,8 @@ then test locally and record the result.
   SQLite-backed recovery and reindex. See decisions 0006/0007 and
   `docs/database.md`, `docs/operations.md`.
 - Auth: application-managed administrator with Argon2id hash, first-run setup
-  token, HttpOnly/SameSite session cookies, expiry and CSRF protection;
+  token, HttpOnly/SameSite session cookies, expiry, CSRF protection and a
+  configurable strong-password policy (12 characters, enabled by default);
   optional legacy HTTP Basic token for explicit existing installations. Never
   persist or expose passwords, hashes, setup tokens or session secrets. Never
   expose filesystem paths or writes to clients.
@@ -222,7 +223,7 @@ src/panelforge/
   cli.py, doctor.py, config.py, preview.py
   _vendor/kfxlib/     GPLv3 calibre serializer (unmodified)
   _vendor/yj_symbols.py
-tests/                unit + integration + service (123 tests); browser/ Playwright
+tests/                unit + integration + service (125 tests); browser/ Playwright
 scripts/make_poc_fixtures.py
 artifacts/poc/        generated PoC books and KFX (KFX gitignored)
 models/panelforge-panel-yolo26n/  pinned AGPL model ONNX/NCNN + manifest

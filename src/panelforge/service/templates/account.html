@@ -13,7 +13,7 @@
     <p><label>Current password <input type="password" name="current" autocomplete="current-password" required></label></p>
     <p><label>New password <input type="password" name="new" autocomplete="new-password" required></label></p>
     <p><label>Confirm new password <input type="password" name="confirm" autocomplete="new-password" required></label></p>
-    <p class="small muted">At least 12 characters. Existing sessions expire after {{ settings.session_hours }} hours.</p>
+    <p class="small muted">{% if enforce_strong_passwords %}At least 12 characters.{% else %}Any non-empty password.{% endif %} Existing sessions expire after {{ settings.session_hours }} hours.</p>
     <button type="submit">Change password</button>
   </form>
   {% endif %}
