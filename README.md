@@ -89,7 +89,7 @@ docker run -d --name panelforge \
   -v /srv/panelforge/metadata:/metadata \
   -v /srv/panelforge/work:/work \
   -e PUID=1000 -e PGID=1000 \
-  -e PANELFORGE_AUTH_TOKEN='a-long-random-token' \
+  -e PANELFORGE_AUTH_TOKEN='<long-random-token>' \
   ghcr.io/jonasbm/panelforge:v0.1.0-rc.1
 ```
 

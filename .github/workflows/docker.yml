@@ -73,19 +73,20 @@ jobs:
           cp artifacts/poc/PoC-Manga.cbz "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
           touch -d '2 days ago' "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
           chmod -R 777 /tmp/pf-service
-          docker run -d --name pf-service --cpus=2 --memory=4g             -p 127.0.0.1:18080:8080             -v /tmp/pf-service/config:/config             -v /tmp/pf-service/input:/input:ro             -v /tmp/pf-service/output:/output             -v /tmp/pf-service/metadata:/metadata             -v /tmp/pf-service/work:/work             --user 1000:1000             -e PANELFORGE_AUTH_TOKEN=ci             -e PANELFORGE_REVIEW_POLICY=warn             panelforge:ci
+          TOKEN=$(python -c 'import secrets; print(secrets.token_hex(16))')
+          docker run -d --name pf-service --cpus=2 --memory=4g             -p 127.0.0.1:18080:8080             -v /tmp/pf-service/config:/config             -v /tmp/pf-service/input:/input:ro             -v /tmp/pf-service/output:/output             -v /tmp/pf-service/metadata:/metadata             -v /tmp/pf-service/work:/work             --user 1000:1000             -e PANELFORGE_AUTH_TOKEN="$TOKEN"             -e PANELFORGE_REVIEW_POLICY=warn             panelforge:ci
           for i in $(seq 1 40); do
             if curl -sf http://127.0.0.1:18080/health >/tmp/pf-health.json; then break; fi
             sleep 1
           done
           python -c "import json; d=json.load(open('/tmp/pf-health.json')); assert d['database'] and d['worker_alive'] and d['scanner_alive'], d"
-          curl -sf -u u:ci http://127.0.0.1:18080/ >/dev/null
-          curl -sf -u u:ci -X POST http://127.0.0.1:18080/api/scan >/dev/null
+          curl -sf -u "u:$TOKEN" http://127.0.0.1:18080/ >/dev/null
+          curl -sf -u "u:$TOKEN" -X POST http://127.0.0.1:18080/api/scan >/dev/null
           sleep 2
-          BOOK=$(curl -sf -u u:ci http://127.0.0.1:18080/api/books | python -c "import json,sys; print(json.load(sys.stdin)['books'][0]['id'])")
-          curl -sf -u u:ci -X POST "http://127.0.0.1:18080/api/books/$BOOK/convert" >/dev/null
+          BOOK=$(curl -sf -u "u:$TOKEN" http://127.0.0.1:18080/api/books | python -c "import json,sys; print(json.load(sys.stdin)['books'][0]['id'])")
+          curl -sf -u "u:$TOKEN" -X POST "http://127.0.0.1:18080/api/books/$BOOK/convert" >/dev/null
           for i in $(seq 1 60); do
-            STATE=$(curl -sf -u u:ci "http://127.0.0.1:18080/api/books/$BOOK" | python -c "import json,sys; print(json.load(sys.stdin)['job_state'])")
+            STATE=$(curl -sf -u "u:$TOKEN" "http://127.0.0.1:18080/api/books/$BOOK" | python -c "import json,sys; print(json.load(sys.stdin)['job_state'])")
             case "$STATE" in completed|completed_with_warnings|failed) break;; esac
             sleep 1
           done
