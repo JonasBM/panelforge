@@ -1,6 +1,6 @@
 # PanelForge v0.1.0-rc.3 — release handover
 
-Release preparation for configurable password strength. Publish as `v0.1.0-rc.3`; `latest` should advance only after successful release testing. Not deployed to Unraid and not submitted to Community Applications.
+Published as a GitHub pre-release and public GHCR image. Not deployed to Unraid and not submitted to Community Applications. The previous rc.1/rc.2 releases remain available.
 
 ## Artifact and repository
 
@@ -10,8 +10,8 @@ Release preparation for configurable password strength. Publish as `v0.1.0-rc.3`
 | GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.3` |
 | Recommended image | `ghcr.io/jonasbm/panelforge:latest` |
 | Version-specific image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.3` |
-| Published digest | to be recorded after publication |
-| Local candidate image | `panelforge:v0.1.0-rc.3-local` (to be built) |
+| Published digest | `sha256:3e2ae88e1021ce54a456a0fd4e34153f8de9909a200561f5fc35858ebacd6afc` (also `latest` and `sha-166ba06`) |
+| Local candidate image | `panelforge:v0.1.0-rc.3-local` (`d54a64bef238`) |
 | Project version | `0.1.0rc3` |
 | Detector identity | `panelforge-multipass-v2` |
 | Exporter identity | `panelforge-kfx-v2-cover` |
