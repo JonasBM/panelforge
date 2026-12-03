@@ -51,7 +51,7 @@ where = ["src"]
 "panelforge._vendor.kfxlib" = ["*.py", "*.md", "COPYING"]
 "panelforge._vendor.kumiko" = ["*.py", "*.md", "LICENSE"]
 "panelforge._vendor.kumiko.lib" = ["*.py"]
-"panelforge.service" = ["templates/*.html", "static/*.css"]
+"panelforge.service" = ["templates/*.html", "static/*.css", "static/*.js", "static/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
