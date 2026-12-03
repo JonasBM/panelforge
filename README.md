@@ -89,10 +89,12 @@ docker run -d --name panelforge \
   -v /srv/panelforge/metadata:/metadata \
   -v /srv/panelforge/work:/work \
   -e PUID=1000 -e PGID=1000 \
-  ghcr.io/jonasbm/panelforge:v0.1.0-rc.2
+  ghcr.io/jonasbm/panelforge:latest
 ```
 
-Open `http://host:8080`. The first run is discovery-only; set automation in
+`latest` follows the latest tested release. Pin a version-specific tag such as
+`v0.1.0-rc.2` for reproducible deployments and rollback. Open `http://host:8080`.
+The first run is discovery-only; set automation in
 Settings. The default installation uses a first-run administrator account and
 Argon2id password login. See
 [docs/operations.md](docs/operations.md), [docs/storage.md](docs/storage.md) and

@@ -13,7 +13,7 @@ docker run -d --name panelforge \
   -v /srv/panelforge/work:/work \
   -e PUID=1000 -e PGID=1000 \
   -e TZ=America/Sao_Paulo \
-  ghcr.io/jonasbm/panelforge:v0.1.0-rc.2
+  ghcr.io/jonasbm/panelforge:latest
 ```
 
 The default command is `panelforge serve`; the CLI is still available by

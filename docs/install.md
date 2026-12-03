@@ -42,7 +42,7 @@ docker run -d --name panelforge \
   -v /path/to/output:/output \
   -v /path/to/metadata:/metadata \
   -v /path/to/work:/work \
-  ghcr.io/jonasbm/panelforge:v0.1.0-rc.2
+  ghcr.io/jonasbm/panelforge:latest
 ```
 
 The container runs as PUID/PGID 99/100 by default when started as root; when
@@ -90,6 +90,19 @@ Uvicorn running on http://0.0.0.0:8080
 ```
 
 Logs must not contain passwords, hashes, session secrets or legacy tokens.
+
+## Image tags and rollback
+
+- `ghcr.io/jonasbm/panelforge:latest` follows the latest tested release intended
+  for normal use. Development commits never advance it.
+- Version-specific tags (for example `v0.1.0-rc.2`) are immutable deployment
+  pins for reproducible installs and rollback.
+- Commit tags (`sha-...`) are also published for traceability.
+- Pin a version-specific tag in production; use `latest` only when you intend
+  to follow upgrades.
+- Roll back by changing the image tag to the previous tested release and
+  recreating the container; restore the matching `/config` backup if the
+  database changed.
 
 ## Upgrade, rollback, backup
 

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>PanelForge</Name>
-  <Repository>ghcr.io/jonasbm/panelforge:v0.1.0-rc.2</Repository>
+  <Repository>ghcr.io/jonasbm/panelforge:latest</Repository>
   <Registry>https://github.com/JonasBM/panelforge/pkgs/container/panelforge</Registry>
   <Network>bridge</Network>
   <MyIP/>
