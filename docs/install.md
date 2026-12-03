@@ -4,10 +4,14 @@ PanelForge is distributed as one Linux AMD64 container. The beta release is
 `v0.1.0-rc.1`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
-## Unraid Community Applications
+## Unraid
 
-1. In the Unraid WebUI, open **Apps** and install **PanelForge** from the beta
-   template from the public beta repository/image.
+Community Applications submission has **not** been made; PanelForge will not
+appear in Apps yet. Install the generic template manually through the Unraid
+WebUI (Docker → Add Container → template URL) or use the Docker command below.
+
+1. Use `https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge.xml`
+   as the beta template.
 2. Set `PANELFORGE_AUTH_TOKEN` to a long random value.
 3. Map:
    - `/config` → persistent appdata
