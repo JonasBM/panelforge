@@ -292,5 +292,5 @@ Tests build real KFX files; the `slow` marker covers those (about 1–2 s each).
 - Preserve source files and use atomic output publication.
 - Report failures clearly; never silently substitute incorrect panels.
 - Do not commit or push unless the user asks.
-- The configured repository owner is `JonasBM`; GHCR uses the lower-case
-  `jonasbm` path. The GitHub repository itself has not been created yet.
+- The configured repository is public: `https://github.com/JonasBM/panelforge`;
+  GHCR uses the lower-case `jonasbm` path. Do not publish a `latest` tag.

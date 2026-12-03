@@ -7,7 +7,7 @@ always mounted read-only.
 ## Unraid Community Applications
 
 1. In the Unraid WebUI, open **Apps** and install **PanelForge** from the beta
-   template once the repository/image is published.
+   template from the public beta repository/image.
 2. Set `PANELFORGE_AUTH_TOKEN` to a long random value.
 3. Map:
    - `/config` → persistent appdata

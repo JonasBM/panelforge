@@ -1,16 +1,17 @@
 # PanelForge v0.1.0-rc.1 — release handover
 
-Pre-release preparation only. Nothing has been committed, pushed, published to
-GHCR, or deployed to Unraid. The GitHub repository has **not been created yet**;
-the URL below is the proposed repository under the configured account.
+Published as a GitHub pre-release and public GHCR image. Not deployed to
+Unraid and not submitted to Community Applications.
 
 ## Artifact and repository
 
 | Field | Value |
 |---|---|
-| Proposed repository | `https://github.com/JonasBM/panelforge` (not yet created) |
-| Proposed image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.1` (not yet published) |
-| Local candidate image | `panelforge:v0.1.0-rc.1-local` (`e2a6ddbba014`) |
+| Repository | `https://github.com/JonasBM/panelforge` |
+| GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.1` |
+| Published image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.1` |
+| Published digest | `sha256:2ecae56980faa142f08ec9ff37087997518da90f894373743044b2be73e54b78` |
+| Local candidate image | `panelforge:v0.1.0-rc.1-local` (`4452050ee2a0`) |
 | Project version | `0.1.0rc1` |
 | Detector identity | `panelforge-multipass-v2` |
 | Exporter identity | `panelforge-kfx-v2-cover` |
@@ -20,8 +21,8 @@ the URL below is the proposed repository under the configured account.
 | Version endpoint | `GET /api/version` (public) |
 
 The publish workflow is `.github/workflows/docker.yml`. It publishes only on a
-`v*` tag, uses `flavor: latest=false`, and must not be run until the user
-approves. The repository must be created and the workflow enabled first.
+`v*` tag, uses `flavor: latest=false`, and publishes the exact tag name. The
+published image supports `linux/amd64`; attestation manifests are also present.
 
 ## Container defaults
 
@@ -114,14 +115,14 @@ automation is disabled and libraries are `manual`.
 - Repository profile: `ca_profile.xml`; application icon placeholder:
   `unraid/panelforge-icon.png`.
 - Public installation/upgrade/support documentation: [install.md](install.md).
-- Support and issue links point to the proposed GitHub repository; the
-  repository and GHCR package are not created/published yet.
+- Support and issue links point to the public GitHub repository. Community
+  Applications submission has not been performed.
 
 ## Packaging and license inspection
 
-- The repository is not currently a Git repository and has no remote. The
-  proposed URL uses the configured GitHub account `JonasBM`; the repository
-  must be created before push. GHCR paths use lower-case `jonasbm`.
+- Repository: `https://github.com/JonasBM/panelforge` (public); image:
+  `ghcr.io/jonasbm/panelforge:v0.1.0-rc.1` (public). GHCR paths use lower-case
+  `jonasbm`.
 - `.dockerignore` excludes `.git`, `.github`, `.venv`, caches, `artifacts`,
   `docs`, `scripts`, `tests`, KFX/KPF, CBZ and ZIP files.
 - The image contains only application source, models, third-party notices and
@@ -201,5 +202,5 @@ unless a matching backup is restored; keep the pre-upgrade `/config` backup.
   implemented/validated here.
 - Actual AMD Radeon 610M Vulkan performance remains unmeasured; ONNX CPU is the
   baseline.
-- The GitHub repository, GHCR package and tag do not exist until created and
-  published with explicit approval.
+- Community Applications submission is not performed; the beta template,
+  profile and icon are prepared in the repository.

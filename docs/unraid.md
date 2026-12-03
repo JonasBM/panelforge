@@ -7,7 +7,7 @@ template has **not** been deployed to the production Unraid server by this
 project. ChatGPT/user coordinate actual deployment and physical Kindle testing.
 Phase 2 automatic KFX is structurally validated but not yet device-accepted.
 
-The template uses the configured owner `JonasBM` (lower-case GHCR path). The GitHub repository has not been created yet; create it before pushing.
+The template uses the configured owner `JonasBM` (lower-case GHCR path) and the published beta image.
 the image/template.
 
 ## Template

@@ -1,7 +1,7 @@
 # PUID/PGID validation — v0.1.0-rc.1
 
 Date: 2026-12-03. Final image: `panelforge:v0.1.0-rc.1`
-(`e2a6ddbba014`), run with `--cpus=2 --memory=4g`, `PUID=99`, `PGID=100`.
+(`4452050ee2a0`), run with `--cpus=2 --memory=4g`, `PUID=99`, `PGID=100`.
 
 ## Result
 
