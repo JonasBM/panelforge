@@ -21,8 +21,10 @@ Published as a GitHub pre-release and public GHCR image. Not deployed to Unraid 
 | Version endpoint | `GET /api/version` (public) |
 
 The publish workflow is `.github/workflows/docker.yml`. It publishes only on a
-`v*` tag, uses `flavor: latest=false`, and publishes the exact tag name. The
-published image supports `linux/amd64`; attestation manifests are also present.
+`v*` tag: the exact tag, `latest`, and the commit SHA tag. Ordinary `main`
+commits build/test but do not publish tags. Only a tested release intended for
+normal use advances `latest`. The published image supports `linux/amd64`;
+attestation manifests are also present.
 
 ## Container defaults
 
@@ -97,7 +99,7 @@ Scan interval, retention, preview size, library paths and automation are in
 ## Unraid template
 
 Use `unraid/panelforge.xml` through the Unraid WebUI. It sets the image to
-`ghcr.io/jonasbm/panelforge:v0.1.0-rc.2`, the port mapping, PUID/PGID, timezone,
+`ghcr.io/jonasbm/panelforge:latest`, the port mapping, PUID/PGID, timezone,
 storage mounts, review policy, detector and inference settings. It does not
 contain an authentication token.
 does not enable privileged mode or map a GPU. Do not use host `docker` commands
@@ -127,7 +129,8 @@ automation is disabled and libraries are `manual`.
 ## Packaging and license inspection
 
 - Repository: `https://github.com/JonasBM/panelforge` (public); image:
-  `ghcr.io/jonasbm/panelforge:v0.1.0-rc.2` (public). GHCR paths use lower-case
+  `ghcr.io/jonasbm/panelforge:latest` (public; pin `v0.1.0-rc.2` for reproducible
+  deployments). GHCR paths use lower-case
   `jonasbm`.
 - `.dockerignore` excludes `.git`, `.github`, `.venv`, caches, `artifacts`,
   `docs`, `scripts`, `tests`, KFX/KPF, CBZ and ZIP files.

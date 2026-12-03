@@ -57,6 +57,13 @@ log in with the administrator account. The session cookie is HttpOnly,
 SameSite=Lax and expires after `PANELFORGE_SESSION_HOURS` (default 12). Set
 `PANELFORGE_SECURE_COOKIES=true` behind HTTPS.
 
+## Docker Compose
+
+The repository includes a generic [`docker-compose.yml`](../docker-compose.yml)
+using `ghcr.io/jonasbm/panelforge:latest`, PUID/PGID 99/100, generic bind mounts
+and no authentication token. Pin a version-specific tag in the `image:` line for
+reproducible deployments. Complete `/setup` after the first start.
+
 ## Reverse proxy
 
 Terminate TLS at a private reverse proxy and preserve the public `Host` header.
