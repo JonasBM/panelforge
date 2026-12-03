@@ -1,6 +1,6 @@
 # PanelForge v0.1.0-rc.2 — release handover
 
-Release preparation for the authentication update. Publish as `v0.1.0-rc.2` after validation. Not deployed to Unraid and not submitted to Community Applications.
+Published as a GitHub pre-release and public GHCR image. Not deployed to Unraid and not submitted to Community Applications. The previous `v0.1.0-rc.1` remains available.
 
 ## Artifact and repository
 
@@ -9,7 +9,7 @@ Release preparation for the authentication update. Publish as `v0.1.0-rc.2` afte
 | Repository | `https://github.com/JonasBM/panelforge` |
 | GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.2` |
 | Published image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.2` |
-| Published digest | to be recorded after publication |
+| Published digest | `sha256:614b5fca2f832b5cbe22f78bb52c31ab7702b73012dfd0e32f68c5f0c9230c6b` |
 | Local candidate image | `panelforge:v0.1.0-rc.2-local` (`614c65cfc94e`) |
 | Project version | `0.1.0rc2` |
 | Detector identity | `panelforge-multipass-v2` |
