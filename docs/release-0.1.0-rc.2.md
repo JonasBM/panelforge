@@ -8,8 +8,9 @@ Published as a GitHub pre-release and public GHCR image. Not deployed to Unraid 
 |---|---|
 | Repository | `https://github.com/JonasBM/panelforge` |
 | GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.2` |
-| Published image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.2` |
-| Published digest | `sha256:614b5fca2f832b5cbe22f78bb52c31ab7702b73012dfd0e32f68c5f0c9230c6b` |
+| Recommended image | `ghcr.io/jonasbm/panelforge:latest` |
+| Version-specific image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.2` |
+| Published digest | `sha256:e154ea7b15125769c7b3f03f10600c7120aa0345e06f909ee1e40d796534bcc3` (also `latest` and `sha-f33fd2b`) |
 | Local candidate image | `panelforge:v0.1.0-rc.2-local` (`614c65cfc94e`) |
 | Project version | `0.1.0rc2` |
 | Detector identity | `panelforge-multipass-v2` |
