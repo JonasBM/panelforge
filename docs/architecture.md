@@ -55,7 +55,8 @@ are deliberately absent; the interfaces leave room for them.
 | `panelforge.exporters.kfx` | Call the vendored kfxlib serializer, fix PDOC/cover metadata, write atomically. |
 | `panelforge.validation.kfx` | Parse the generated KFX and verify structure, geometry, ordinals, direction and resources against the expected PanelSet. |
 | `panelforge.pipeline` | CLI orchestration: inspect, detect, export/convert, validate, preview, batch; source-hash preservation check. |
-| `panelforge.service.settings` | persistent settings, libraries, paths, auth token, automation |
+| `panelforge.service.settings` | persistent settings, libraries, paths, automation, session policy |
+| `panelforge.service.auth` | first-run setup, Argon2id admin hash, sessions, CSRF and legacy-token compatibility |
 | `panelforge.service.db` | SQLite schema/migrations, book index, durable queue, events |
 | `panelforge.service.scanner` | recursive discovery, stability/checksum identity, policies, moves/missing |
 | `panelforge.service.worker` | sequential job execution, cache/override reuse, export/validation, publication |

@@ -3,6 +3,7 @@
   if (!root) return;
   const bookId = Number(root.dataset.bookId);
   const writable = root.dataset.writable === "1";
+  const csrfToken = root.dataset.csrf || "";
   const canvas = document.getElementById("page-canvas");
   const ctx = canvas.getContext("2d");
   const previewModal = document.getElementById("preview-modal");
@@ -473,7 +474,7 @@
     };
     saveStatus.textContent = "Saving…";
     const resp = await fetch(`/api/books/${bookId}/editor/page/${pageInput.value}`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify(payload),
     });
     if (!resp.ok) {
@@ -493,7 +494,7 @@
   document.getElementById("reset-page").onclick = async () => {
     if (!writable) return;
     const resp = await fetch(`/api/books/${bookId}/editor/page/${pageInput.value}/reset`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify({ revision: state.revision, queue_export: false }),
     });
     if (!resp.ok) { saveStatus.textContent = `Reset failed: ${await resp.text()}`; return; }
@@ -505,7 +506,7 @@
     if (!writable) return;
     if (!window.confirm("Approve every page in this book? Only do this after inspecting the flagged pages.")) return;
     const resp = await fetch(`/api/books/${bookId}/editor/approve-book`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify({ revision: state.revision, queue_export: false, confirm: true }),
     });
     if (!resp.ok) { saveStatus.textContent = `Approve failed: ${await resp.text()}`; return; }
@@ -516,7 +517,9 @@
   document.getElementById("build-candidates").onclick = async () => {
     if (!writable) return;
     saveStatus.textContent = "Running detectors once…";
-    const resp = await fetch(`/api/books/${bookId}/editor/build-candidates`, { method: "POST" });
+    const resp = await fetch(`/api/books/${bookId}/editor/build-candidates`, {
+      method: "POST", headers: { "X-CSRF-Token": csrfToken },
+    });
     if (!resp.ok) { saveStatus.textContent = `Candidate build failed: ${await resp.text()}`; return; }
     await loadPage(Number(pageInput.value));
     saveStatus.textContent = "Detector candidates cached";
@@ -567,7 +570,7 @@
 
   if (!writable) {
     root.querySelectorAll("button, input, select").forEach((el) => { el.disabled = true; });
-    saveStatus.textContent = "Read-only: set PANELFORGE_AUTH_TOKEN to enable editing.";
+    saveStatus.textContent = "Read-only: log in as administrator to edit panels.";
   }
   window.addEventListener("beforeunload", (evt) => {
     if (state.dirty) { evt.preventDefault(); evt.returnValue = ""; }

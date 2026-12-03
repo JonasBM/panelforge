@@ -123,7 +123,9 @@ def test_api_reads_and_write_auth(env):
     with _client(env) as c:
         assert c.get("/health").status_code == 200
         assert c.get("/").status_code == 200
-        assert c.get("/api/books").status_code == 200
+        # No administrator and no legacy token: API reads are unauthenticated
+        # and writes require first-run setup.
+        assert c.get("/api/books").status_code == 401
         assert c.post(f"/api/books/{env.book()['id']}/convert").status_code == 403
     with _client(env, "secret") as c:
         assert c.get("/api/books").status_code == 401

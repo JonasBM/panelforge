@@ -13,9 +13,10 @@
 <table><thead><tr><th>Library</th><th>Path</th><th>Default direction</th><th>Automation</th></tr></thead><tbody>
 {% for lib in libraries %}<tr><td>{{ lib.id }}</td><td class="mono small">{{ lib.path }}</td><td>{{ lib.default_direction }}</td><td>{{ lib.automation }}</td></tr>{% endfor %}
 </tbody></table>
-<p class="muted">Library paths and the auth token are changed through the configuration API/file; the form below changes automation and scan settings.</p>
+<p class="muted">Library paths are changed through the configuration API/file. Administrator credentials are managed on the Account page; the form below changes automation and scan settings.</p>
 </div>
 <form class="panel" method="post" action="/ui/settings">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
 <h2>Review and publication</h2>
 <p><label>Unresolved detection policy
 <select name="review_policy">
@@ -36,6 +37,6 @@
 </select></label></p>
 {% endfor %}
 <p><label><input type="checkbox" name="confirm_full_library"> I confirm enabling full-library automation may queue the entire existing library.</label></p>
-{% if writable %}<button>Save</button>{% else %}<p class="muted">Writes are disabled: configure PANELFORGE_AUTH_TOKEN first.</p>{% endif %}
+{% if writable %}<button>Save</button>{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
 </form>
 {% endblock %}

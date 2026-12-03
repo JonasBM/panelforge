@@ -5,16 +5,19 @@ The WebUI is server-rendered Jinja HTML (no Node.js runtime).
 
 ## 1. Authentication and exposure
 
-- `PANELFORGE_AUTH_TOKEN` empty: the UI/API is **read-only**. All write
-  endpoints return `403` with a message to configure a token.
-- Token configured: HTTP Basic authentication is required for UI and API
-  (username is ignored, password is the token). Browser clients receive a
-  normal Basic-auth prompt.
-- `/health` and `/api/version` are public.
+- Default: application-managed administrator. First run `/setup` requires the
+  one-time token from `/config/setup-token`; login creates an HttpOnly
+  SameSite=Lax session cookie. Passwords are stored only as salted Argon2id
+  hashes in `/config/auth.json` (0600).
+- Session mutations require `X-CSRF-Token` (API) or `_csrf` query parameter
+  (WebUI forms). Logout and password change are POST-only.
+- Explicit `PANELFORGE_AUTH_TOKEN` remains supported for legacy HTTP Basic
+  authentication; it is never persisted to `settings.json`.
+- `/health`, `/api/version` and non-secret `/api/auth/status` are public.
+- Set `PANELFORGE_SECURE_COOKIES=true` when served through HTTPS and
+  `PANELFORGE_SESSION_HOURS` to choose session expiry (default 12).
 - The service is intended for a trusted LAN or a reverse proxy with its own
   authentication/TLS. It does not assume public internet exposure.
-- Use a long random token. It is stored in `/config/settings.json` (0600) and
-  masked by `GET /api/settings`.
 - File writes are never accepted from unauthenticated clients. Downloads and
   previews are read-only and resolve only paths recorded in the database under
   the configured output/metadata roots; clients cannot supply filesystem paths.
@@ -27,6 +30,7 @@ FastAPI's generated OpenAPI docs are at `/docs` and `/openapi.json`.
 |---|---|---|
 | GET | `/health` | DB/worker/scanner status, counts, last scan |
 | GET | `/api/version` | version |
+| GET | `/api/auth/status` | setup/admin/legacy/authenticated state (no secrets) |
 | GET | `/api/overview` | counts, automation, worker pause, recent events |
 | GET | `/api/libraries` | configured libraries |
 | GET | `/api/books` | filter by `library`, `state`, `review`, `series`, `q`, `limit`, `offset` |
@@ -79,8 +83,9 @@ streamed from disk; they are not built in memory.
 - **System:** versions, dependencies, exporter/detector availability, counts
   and configured paths.
 
-All UI forms that mutate state are hidden/disabled when no auth token is
-configured. The API still enforces the same rule.
+All UI forms that mutate state are hidden/disabled until setup/login. Session
+mutations require CSRF tokens; the API enforces the same authentication and
+CSRF rules.
 
 ## 4. Concurrency
 

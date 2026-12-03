@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "panelforge"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Automatic comic panel detection with native Kindle KFX Guided View output"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -29,6 +29,8 @@ dependencies = [
     "fastapi==0.165.0",
     "uvicorn==0.55.0",
     "jinja2==3.1.6",
+    "argon2-cffi==25.1.0",
+    "itsdangerous==2.2.0",
     "python-multipart==0.0.34",
     "onnxruntime==1.32.0",
     "ncnn==1.0.20261020",

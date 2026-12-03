@@ -27,8 +27,10 @@
     <p>Worker: <strong>{{ 'paused' if worker_paused else 'running' }}</strong></p>
     <div class="actions">
       {% if writable %}
-      <form method="post" action="/ui/scan"><button>Scan now</button></form>
+      <form method="post" action="/ui/scan">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button>Scan now</button></form>
       <form method="post" action="/ui/queue/pause">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
         <input type="hidden" name="paused" value="{{ '0' if worker_paused else '1' }}">
         <button>{{ 'Resume' if worker_paused else 'Pause' }} queue</button>
       </form>
@@ -36,7 +38,7 @@
       <a class="button" href="/library">Browse library</a>
       <a class="button" href="/review">Review pages</a>
     </div>
-    {% if not writable %}<p class="muted">Write actions are disabled until PANELFORGE_AUTH_TOKEN is configured.</p>{% endif %}
+    {% if not writable %}<p class="muted">Write actions are disabled until you log in or complete administrator setup.</p>{% endif %}
   </div>
   <div class="panel">
     <h2>Recent activity</h2>

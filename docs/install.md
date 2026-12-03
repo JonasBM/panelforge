@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.1`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.2`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -12,7 +12,7 @@ WebUI (Docker → Add Container → template URL) or use the Docker command belo
 
 1. Use `https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge.xml`
    as the beta template.
-2. Set `PANELFORGE_AUTH_TOKEN` to a long random value.
+2. On first start, read `/config/setup-token` from the appdata share and complete `/setup` to create the administrator; no plaintext password belongs in the template.
 3. Map:
    - `/config` → persistent appdata
    - `/input/manga` → your source library (read-only)
@@ -35,7 +35,6 @@ No personal library paths are included in the public template.
 docker run -d --name panelforge \
   --restart unless-stopped --cpus=2 --memory=4g \
   -p 8080:8080 \
-  -e PANELFORGE_AUTH_TOKEN='<long-random-token>' \
   -e PANELFORGE_DETECTOR=multipass \
   -e PANELFORGE_REVIEW_POLICY=require \
   -v /path/to/config:/config \
@@ -43,15 +42,20 @@ docker run -d --name panelforge \
   -v /path/to/output:/output \
   -v /path/to/metadata:/metadata \
   -v /path/to/work:/work \
-  ghcr.io/jonasbm/panelforge:v0.1.0-rc.1
+  ghcr.io/jonasbm/panelforge:v0.1.0-rc.2
 ```
 
 The container runs as PUID/PGID 99/100 by default when started as root; when
 started with `--user`, those values are left alone. Mounts must be writable by
-that identity. The source mount is read-only.
+that identity. The source mount is read-only. On first start, read the one-time
+`/config/setup-token` and complete `/setup`; passwords are stored only as Argon2id
+hashes. Existing installations may still set `PANELFORGE_AUTH_TOKEN` explicitly
+for legacy HTTP Basic compatibility.
 
-Open `http://<host>:8080/`, authenticate with any username and the token as the
-password. Without a token the UI is read-only.
+Open `http://<host>:8080/`, complete `/setup` if this is a new installation, and
+log in with the administrator account. The session cookie is HttpOnly,
+SameSite=Lax and expires after `PANELFORGE_SESSION_HOURS` (default 12). Set
+`PANELFORGE_SECURE_COOKIES=true` behind HTTPS.
 
 ## Reverse proxy
 
@@ -85,7 +89,7 @@ Application startup complete
 Uvicorn running on http://0.0.0.0:8080
 ```
 
-Logs must not contain the auth token.
+Logs must not contain passwords, hashes, session secrets or legacy tokens.
 
 ## Upgrade, rollback, backup
 
@@ -97,6 +101,16 @@ Logs must not contain the auth token.
   backup if the database schema changed.
 - Back up `/config`, `/metadata` and `/output`; the source library is read-only.
   `panelforge backup <path> --config-dir /config` backs up SQLite state.
+
+## Password reset
+
+Use the local console with an interactive hidden prompt:
+
+```bash
+docker exec -it panelforge panelforge reset-password --config-dir /config
+```
+
+There is no email reset service. See [auth.md](auth.md).
 
 ## Support
 

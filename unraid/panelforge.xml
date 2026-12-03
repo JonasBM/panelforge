@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>PanelForge</Name>
-  <Repository>ghcr.io/jonasbm/panelforge:v0.1.0-rc.1</Repository>
+  <Repository>ghcr.io/jonasbm/panelforge:v0.1.0-rc.2</Repository>
   <Registry>https://github.com/JonasBM/panelforge/pkgs/container/panelforge</Registry>
   <Network>bridge</Network>
   <MyIP/>
@@ -13,7 +13,7 @@
 &#13;
 This template runs the persistent service (WebUI + API + scanner + queue + worker). Discovered books are NOT converted by default: the first run is discovery-only. Enable automation deliberately in Settings; enabling full-library automation requires confirmation.&#13;
 &#13;
-Set PANELFORGE_AUTH_TOKEN to enable write actions and protect the UI/API. Without it the UI is read-only. Direct USB/MTP transfer of generated KFX is supported; Send to Kindle is not required.&#13;
+On first start, open the WebUI and create the administrator account using the one-time setup token stored in `/config/setup-token` (read it from the appdata share/console). Passwords are stored only as salted Argon2id hashes. Legacy `PANELFORGE_AUTH_TOKEN` remains supported for existing installations but is not in this template. Direct USB/MTP transfer of generated KFX is supported; Send to Kindle is not required.&#13;
 &#13;
 Measured use is under the 2 CPU / 4 GiB limits (22-page chapter detection: ~15.5 s, ~313 MiB peak; 19-page detection + KFX + validation: ~9.2 s). Optional ONNX/NCNN panel-model inference is CPU by default; Vulkan can use an optional /dev/dri render device when mapped in the WebUI. Do not assume cache-preferred shares are physically on SSD. PanelForge never modifies the source library.&#13;
 &#13;
@@ -61,9 +61,12 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
           Type="Variable" Display="always" Required="true" Mask="false">100</Config>
   <Config Name="Timezone" Target="TZ" Default="America/Sao_Paulo" Mode="" Description="Container timezone"
           Type="Variable" Display="always" Required="false" Mask="false">America/Sao_Paulo</Config>
-  <Config Name="Auth token" Target="PANELFORGE_AUTH_TOKEN" Default="" Mode=""
-          Description="Required for write actions and to protect the UI/API. Use a long random value."
-          Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Secure cookies" Target="PANELFORGE_SECURE_COOKIES" Default="false" Mode=""
+          Description="Set true when PanelForge is served through HTTPS. Administrator setup/login uses a persistent session cookie; no plaintext token is stored in this template."
+          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Session hours" Target="PANELFORGE_SESSION_HOURS" Default="12" Mode=""
+          Description="Administrator session lifetime in hours (1-168)."
+          Type="Variable" Display="advanced" Required="false" Mask="false">12</Config>
   <Config Name="Port (application)" Target="PANELFORGE_PORT" Default="8080" Mode=""
           Description="Application listen port inside the container (keep in sync with the WebUI port mapping)."
           Type="Variable" Display="advanced" Required="false" Mask="false">8080</Config>

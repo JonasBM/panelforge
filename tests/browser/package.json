@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node editor_check.mjs"
+    "test": "node editor_check.mjs",
+    "test:auth": "node auth_check.mjs"
   },
   "devDependencies": {
     "playwright": "1.65.2"

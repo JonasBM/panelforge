@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Account — PanelForge{% endblock %}
+{% block content %}
+<div class="panel auth-panel">
+  <h1>Administrator account</h1>
+  {% if message %}<div class="flash">{{ message }}</div>{% endif %}
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  {% if not admin_exists %}
+  <p class="muted">Legacy token authentication is active and no administrator password is configured. Remove <code>PANELFORGE_AUTH_TOKEN</code> and restart to begin administrator setup.</p>
+  {% else %}
+  <form method="post" action="/account/password">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <p><label>Current password <input type="password" name="current" autocomplete="current-password" required></label></p>
+    <p><label>New password <input type="password" name="new" autocomplete="new-password" required></label></p>
+    <p><label>Confirm new password <input type="password" name="confirm" autocomplete="new-password" required></label></p>
+    <p class="small muted">At least 12 characters. Existing sessions expire after {{ settings.session_hours }} hours.</p>
+    <button type="submit">Change password</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

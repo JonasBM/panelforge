@@ -21,7 +21,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Current suite: **120 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
+Current suite: **123 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
 
 - coordinate normalisation, window/image inversion, aspect checks;
 - optional viewport expansion, containment validation and JSON round trip;

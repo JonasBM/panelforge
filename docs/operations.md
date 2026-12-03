@@ -12,9 +12,8 @@ docker run -d --name panelforge \
   -v /srv/panelforge/metadata:/metadata \
   -v /srv/panelforge/work:/work \
   -e PUID=1000 -e PGID=1000 \
-  -e PANELFORGE_AUTH_TOKEN='<long-random-token>' \
   -e TZ=America/Sao_Paulo \
-  ghcr.io/jonasbm/panelforge:v0.1.0-rc.1
+  ghcr.io/jonasbm/panelforge:v0.1.0-rc.2
 ```
 
 The default command is `panelforge serve`; the CLI is still available by
@@ -30,13 +29,15 @@ an automation policy. Default is discovery only.
   library `/input/manga` (default direction `rtl`).
 - Environment overrides: `PANELFORGE_CONFIG`, `PANELFORGE_OUTPUT`,
   `PANELFORGE_METADATA`, `PANELFORGE_WORK`, `PANELFORGE_PORT`,
-  `PANELFORGE_HOST`, `PANELFORGE_AUTH_TOKEN`, `PANELFORGE_LOG_LEVEL`,
+  `PANELFORGE_HOST`, `PANELFORGE_LOG_LEVEL`,
+  `PANELFORGE_SESSION_HOURS`, `PANELFORGE_SECURE_COOKIES`,
   `PANELFORGE_DETECTOR`, `PANELFORGE_INFERENCE_BACKEND`,
   `PANELFORGE_INFERENCE_DEVICE`, `PANELFORGE_ALLOW_SOFTWARE_VULKAN`,
   `PANELFORGE_INFERENCE_FALLBACK_CPU`, `PANELFORGE_MODEL_DIR`,
   `PANELFORGE_REVIEW_POLICY` (`require` default, `warn`, `full-page`).
 - Persistent settings: `/config/settings.json` (0600). It contains libraries,
-  automation, scan interval, retention, auth token and profile.
+  automation, scan interval, retention, session duration and profile. Legacy
+  `PANELFORGE_AUTH_TOKEN` remains environment-only and is never persisted.
 - Library paths/token are normally changed through the settings API
   (`PUT /api/settings`) or by editing the file while the service is stopped.
 - Do not hardcode host paths in application logic.
@@ -197,8 +198,11 @@ See [panel-editor.md](panel-editor.md).
 
 ## 9. Security model
 
-- Token-protected HTTP Basic for UI/API when configured; read-only mode with
-  no write endpoints otherwise.
+- Application-managed administrator: first-run `/setup` with a one-time
+  `/config/setup-token`, Argon2id password hash, login sessions with HttpOnly
+  SameSite=Lax cookies, expiry and CSRF tokens. Legacy HTTP Basic token remains
+  optional for explicitly configured installations; it is not stored in
+  `settings.json`.
 - Public `/health` and `/api/version` only.
 - Downloads and previews resolve database-recorded paths under `/output` and
   `/metadata`; no client path is accepted.
@@ -206,14 +210,14 @@ See [panel-editor.md](panel-editor.md).
 - No Docker socket, no privileged mode, no added capabilities. Optional model Vulkan uses a mapped `/dev/dri` render node, never privileged or ROCm.
 - The source library is mounted read-only and never modified.
 - For internet exposure, put the service behind a TLS reverse proxy with its
-  own authentication; the built-in Basic auth is a LAN baseline.
+  own authentication; the built-in session login is a LAN baseline.
 
 ## 10. Troubleshooting
 
 | Symptom | Check |
 |---|---|
-| UI 401 | token configured; Basic auth password equals token |
-| Write buttons disabled/403 | `PANELFORGE_AUTH_TOKEN` not configured |
+| UI 401 | complete first-run `/setup` or log in; read `/config/setup-token` |
+| Write buttons disabled/403 | log in as administrator or complete `/setup` |
 | No books discovered | library path mounted at `/input/manga`; file older than `min_file_age_seconds`; scan errors in events |
 | Book stays `discovered` | automation disabled or policy `manual`; use Convert |
 | `source_missing` | source path gone; output preserved; restore source or review |

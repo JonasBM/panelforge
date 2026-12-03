@@ -21,7 +21,16 @@
   </nav>
   <div class="topmeta">
     <span>v{{ version }}</span>
-    {% if auth_required %}<span class="badge">auth</span>{% else %}<span class="badge warn">read-only</span>{% endif %}
+    {% if session_user %}
+      <span class="badge">{{ session_user }}</span>
+      <a href="/account/password">Account</a>
+      <form method="post" action="/logout">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small" type="submit">Log out</button></form>
+    {% elif auth_required %}
+      <a class="button small" href="/login">Log in</a>
+    {% else %}
+      <span class="badge warn">read-only</span>
+    {% endif %}
     <span class="muted">last scan: {{ last_scan or 'never' }}</span>
   </div>
 </header>

@@ -209,6 +209,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("output", type=Path)
     p.add_argument("--config-dir", type=Path, default=None)
 
+    p = sub.add_parser("reset-password", help="reset the administrator password locally")
+    p.add_argument("--config-dir", type=Path, default=None)
+
     p = sub.add_parser("doctor", help="report versions, dependencies and paths")
     _add_debug(p)
     p.add_argument("--json", action="store_true")
@@ -435,6 +438,30 @@ def _dispatch(args: argparse.Namespace) -> int:
                     print(f"FAIL {r['input']}: {r.get('error')}", file=sys.stderr)
             print(f"{len(results) - len(failed)}/{len(results)} succeeded")
         return EXIT_ERROR if failed else EXIT_OK
+
+    if args.command == "reset-password":
+        from getpass import getpass
+
+        from .service.auth import AuthManager
+        from .service.settings import ServiceSettings
+
+        settings = ServiceSettings.load(args.config_dir)
+        auth = AuthManager(settings)
+        if not auth.admin_exists:
+            print("error: no administrator account exists", file=sys.stderr)
+            return EXIT_ERROR
+        first = getpass("New administrator password: ")
+        second = getpass("Confirm new password: ")
+        if first != second:
+            print("error: passwords do not match", file=sys.stderr)
+            return EXIT_ERROR
+        try:
+            auth.reset_password(first)
+        except PanelForgeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+        print("administrator password updated")
+        return EXIT_OK
 
     if args.command == "serve":
         from .service.api import serve

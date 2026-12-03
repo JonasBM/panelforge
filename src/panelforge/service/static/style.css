@@ -76,3 +76,6 @@ input, select { border: 1px solid var(--line); border-radius: 6px; padding: 6px 
 .modal-head { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
 #preview-canvas { width:100%; height:auto; background:#111827; border-radius:6px; }
 .hidden { display:none !important; }
+.auth-panel { max-width: 540px; margin: 40px auto; }
+.flash.error { background:#fef2f2; border-color:#fecaca; color:#991b1b; }
+.topmeta form { margin:0; }

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Administrator setup — PanelForge{% endblock %}
+{% block content %}
+<div class="panel auth-panel">
+  <h1>Create administrator</h1>
+  <p class="muted">First run only. The setup token is stored in <code>{{ setup_token_path }}</code> on the persistent configuration volume (mode 0600).</p>
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  <form method="post" action="/setup">
+    <p><label>Setup token <input name="setup_token" autocomplete="one-time-code" required autofocus></label></p>
+    <p><label>Username <input name="username" value="admin" autocomplete="username" required></label></p>
+    <p><label>Password <input type="password" name="password" autocomplete="new-password" required></label></p>
+    <p><label>Confirm password <input type="password" name="confirm" autocomplete="new-password" required></label></p>
+    <p class="small muted">Use at least 12 characters. Only a salted Argon2id hash is stored.</p>
+    <button type="submit">Create administrator</button>
+  </form>
+</div>
+{% endblock %}

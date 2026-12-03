@@ -1,19 +1,23 @@
-# Production security review — v0.1.0-rc.1
+# Production security review — v0.1.0-rc.2
 
 Date: 2026-12-03. Scope: FastAPI service, WebUI editor, service/worker, Docker.
 
 ## Authentication and authorization
 
-- Public endpoints are limited to `/health` and `/api/version`.
-- All read APIs/UI require HTTP Basic when `PANELFORGE_AUTH_TOKEN` is set.
-- All mutation endpoints require the token **and** a same-origin request
-  (`_require_write`): scan, convert, redetect, queue pause/clear/cancel/retry/
-  priority, settings PUT, UI form actions, editor save/reset/approve/build
-  candidates.
+- Public endpoints are limited to `/health`, `/api/version` and the non-secret
+  `/api/auth/status`.
+- Default authentication is an application-managed administrator account:
+  salted Argon2id password hash in `/config/auth.json` (0600), first-run setup
+  protected by a one-time `/config/setup-token` (0600), signed HttpOnly
+  SameSite=Lax session cookies with expiration, and CSRF tokens on mutations.
+- All mutation endpoints require either a session with a matching CSRF token or
+  an explicitly configured legacy Basic token plus same-origin validation
+  (`_require_write`).
 - Whole-book approval requires `confirm: true` in the JSON body; the WebUI also
   asks for an explicit dialog confirmation.
-- Without a token the UI is read-only and writes return 403. First startup
-  defaults to discovery-only, automation off, and review policy `require`.
+- No administrator/token means setup-required: UI redirects to `/setup`, API
+  reads return 401, writes return 403. First startup defaults to discovery-only,
+  automation off, and review policy `require`.
 
 ## CSRF
 
@@ -22,13 +26,17 @@ Date: 2026-12-03. Scope: FastAPI service, WebUI editor, service/worker, Docker.
 - The reverse proxy must preserve the public Host header when it sits in front
   of the service. No CORS middleware is enabled.
 
-## Token handling and logs
+## Password/token handling and logs
 
-- The settings API masks the token as `***`; the WebUI never renders it.
-- Settings file is written with mode 0600 and an atomic replace.
-- The token is not included in API JSON, KFX metadata, URLs or normal logs.
-- Container environment/token visibility remains a deployment concern; use a
-  secret-capable orchestration or a protected env file where available.
+- Passwords are never stored in plaintext; only salted Argon2id hashes are
+  written to `/config/auth.json` (0600).
+- The one-time setup token is written to `/config/setup-token` (0600) and
+  deleted after account creation. The setup screen requires it.
+- The settings API masks the optional legacy token as `***`; the settings writer
+  stores an empty token and never persists `PANELFORGE_AUTH_TOKEN`.
+- Passwords/hashes/tokens are not included in API JSON, KFX metadata, URLs or
+  normal logs. Login failures use a generic error.
+- Session secrets and setup tokens are not exposed by the settings API.
 
 ## Files and paths
 
@@ -61,7 +69,10 @@ alone is a LAN baseline.
 
 - No built-in rate limiting or account lockout; put it behind the proxy/Ingress
   if exposed beyond a trusted LAN.
-- HTTP Basic is only as strong as the token and TLS termination.
+- The built-in session login is a LAN baseline; use TLS termination at the
+  private reverse proxy and set `PANELFORGE_SECURE_COOKIES=true` there.
+- No email-based password reset exists; reset requires local console access or
+  an authenticated password change.
 - The service does not enforce a CSP, but templates are autoescaped and editor
   JS is local/static.
 - No demo credentials are bundled in the repository image; local demo state

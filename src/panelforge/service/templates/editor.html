@@ -6,7 +6,8 @@
      data-book-id="{{ book.id }}"
      data-writable="{{ '1' if writable else '0' }}"
      data-direction="{{ book.direction }}"
-     data-page="{{ initial_page }}">
+     data-page="{{ initial_page }}"
+     data-csrf="{{ csrf_token }}">
   <div class="editor-head">
     <div>
       <h1>{{ book.title or book.relative_path }}</h1>

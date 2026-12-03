@@ -81,6 +81,8 @@ class ServiceSettings:
     preview_max_width: int = 900
     automation_enabled: bool = False
     review_policy: str = field(default_factory=lambda: _env("PANELFORGE_REVIEW_POLICY", "require"))
+    session_hours: int = field(default_factory=lambda: int(_env("PANELFORGE_SESSION_HOURS", "12")))
+    secure_cookies: bool = field(default_factory=lambda: _env("PANELFORGE_SECURE_COOKIES", "").lower() in {"1", "true", "yes"})
     worker_paused: bool = False
     auth_token: str = field(default_factory=lambda: _env("PANELFORGE_AUTH_TOKEN", ""))
     profile: str = "default"
@@ -112,6 +114,8 @@ class ServiceSettings:
     def validate(self) -> None:
         if self.detector not in {"kumiko", "model", "hybrid", "multipass"}:
             raise InputError("detector must be kumiko, model, hybrid or multipass")
+        if self.session_hours < 1 or self.session_hours > 168:
+            raise InputError("session duration must be between 1 and 168 hours")
         if self.review_policy not in {"require", "warn", "full-page"}:
             raise InputError("review policy must be require, warn or full-page")
         if self.inference_backend not in {"onnx-cpu", "ncnn-cpu", "ncnn-vulkan", "auto"}:
@@ -158,8 +162,11 @@ class ServiceSettings:
             "preview_max_width": self.preview_max_width,
             "automation_enabled": self.automation_enabled,
             "review_policy": self.review_policy,
+            "session_hours": self.session_hours,
+            "secure_cookies": self.secure_cookies,
             "worker_paused": self.worker_paused,
-            "auth_token": self.auth_token,
+            # Legacy token auth is environment-only; never persist it.
+            "auth_token": "",
             "profile": self.profile,
             "log_level": self.log_level,
             "libraries": [lib.to_dict() for lib in self.libraries],
@@ -212,6 +219,8 @@ class ServiceSettings:
             preview_max_width=int(data.get("preview_max_width", 900)),
             automation_enabled=bool(data.get("automation_enabled", False)),
             review_policy=str(data.get("review_policy", os.environ.get("PANELFORGE_REVIEW_POLICY", "require"))),
+            session_hours=int(data.get("session_hours", os.environ.get("PANELFORGE_SESSION_HOURS", "12"))),
+            secure_cookies=bool(data.get("secure_cookies", os.environ.get("PANELFORGE_SECURE_COOKIES", "").lower() in {"1", "true", "yes"})),
             worker_paused=bool(data.get("worker_paused", False)),
             auth_token=str(data.get("auth_token", _env("PANELFORGE_AUTH_TOKEN", ""))),
             profile=str(data.get("profile", "default")),

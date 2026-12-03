@@ -20,8 +20,10 @@
     </table>
     <div class="actions">
       {% if writable %}
-      <form method="post" action="/ui/books/{{ book.id }}/convert"><button>Convert / re-export</button></form>
-      <form method="post" action="/ui/books/{{ book.id }}/redetect"><button>Redetect panels</button></form>
+      <form method="post" action="/ui/books/{{ book.id }}/convert">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button>Convert / re-export</button></form>
+      <form method="post" action="/ui/books/{{ book.id }}/redetect">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button>Redetect panels</button></form>
       {% endif %}
       {% if book.output_exists %}<a class="button" href="/api/books/{{ book.id }}/download">Download KFX</a>{% endif %}
       {% if book.metadata_relpath %}<a class="button" href="/api/books/{{ book.id }}/panels">Panel JSON</a>

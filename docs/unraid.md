@@ -32,8 +32,9 @@ Template defaults:
 | `/work` | `/mnt/user/appdata/panelforge/work` RW |
 | PUID/PGID | `99`/`100` (verify against share permissions) |
 | TZ | `America/Sao_Paulo` |
-| Auth token | `PANELFORGE_AUTH_TOKEN`, set a long random value |
+| Authentication | First-run `/setup` with token from `/config/setup-token`; Argon2id admin account. Legacy `PANELFORGE_AUTH_TOKEN` optional. |
 | Detector | `PANELFORGE_DETECTOR=multipass` (recommended), `kumiko`, `model`, `hybrid` |
+| Secure cookies | `PANELFORGE_SECURE_COOKIES=true` behind HTTPS |
 | Review policy | `PANELFORGE_REVIEW_POLICY=require` (default), `warn`, or `full-page` |
 | Inference backend | `PANELFORGE_INFERENCE_BACKEND=onnx-cpu` (default), `ncnn-cpu`, `ncnn-vulkan`, `auto` |
 | Software Vulkan | `PANELFORGE_ALLOW_SOFTWARE_VULKAN=false` by default |
@@ -52,7 +53,7 @@ tiering.
 
 1. Start the container and open the WebUI.
 2. Check the library path and default direction (`rtl` for the manga library).
-3. Set `PANELFORGE_AUTH_TOKEN` before using write actions.
+3. On first start, read `/config/setup-token` and complete `/setup` to create the administrator. No token is stored in the template.
 4. Run a scan. Books appear as `discovered`; **no conversion occurs by
    default**.
 5. Enable automation deliberately in Settings. `new` processes only files first
@@ -137,7 +138,7 @@ runtime is redesigned. No GPU, privileged mode or Docker socket is needed.
 
 | Symptom | Check |
 |---|---|
-| UI read-only / 403 | set `PANELFORGE_AUTH_TOKEN`; Basic password = token |
+| UI read-only / 403 | complete `/setup` or log in; read `/config/setup-token` on first run |
 | No books | library mounted at `/input/manga`; file age > `min_file_age_seconds`; scan events |
 | Book stays discovered | automation disabled/manual; use Convert |
 | Vulkan requested, CPU used | render node not mapped/readable, or doctor fallback reason |

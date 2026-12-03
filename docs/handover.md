@@ -7,10 +7,8 @@ Date: 2026-12-03. Repository: `https://github.com/JonasBM/panelforge`.
 - **Cover fix (2026-12-03, device-confirmed):** PDOC thumbnail and Guided View
   passed; EBOK thumbnail failed. Production now uses PDOC with stable ASIN and
   `$214` thumbnail. Existing outputs are marked for re-export.
-- **Release preparation (2026-12-03):** v0.1.0-rc.1 is prepared locally as
-  `panelforge:v0.1.0-rc.1-local`; the proposed GHCR reference is
-  `ghcr.io/jonasbm/panelforge:v0.1.0-rc.1`. Nothing is committed, pushed,
-  published or deployed. See [release-0.1.0-rc.1.md](release-0.1.0-rc.1.md).
+- **Release preparation (2026-12-03):** v0.1.0-rc.1 is published; v0.1.0-rc.2 is the authentication update
+  candidate. See [release-0.1.0-rc.2.md](release-0.1.0-rc.2.md). See [release-0.1.0-rc.2.md](release-0.1.0-rc.2.md).
 
 - **Phase 1 is accepted.** Both synthetic PoC KFX files passed the physical
   Kindle acceptance tests (12th-gen Paperwhite Signature, firmware
@@ -210,7 +208,7 @@ and generated books remain outside the repository.
 
 Implemented under `src/panelforge/service/`:
 
-- settings/storage contract, multi-library definitions, auth token;
+- settings/storage contract, multi-library definitions, administrator auth;
 - SQLite migrations, book index, durable queue, events;
 - recursive scanner with stability checks, checksum identity, move/missing
   detection, first-run discovery-only and `manual`/`new`/`auto` policies;

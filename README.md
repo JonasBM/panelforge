@@ -48,7 +48,7 @@ quadrants, and not one cropped page per panel.
   automation policies, separate processing worker, crash recovery, safe
   cross-filesystem publication, manual overrides, durable metadata.
 - WebUI/API: overview, library, queue, review, history, settings, system,
-  KFX downloads, selected-book ZIP download, health endpoint, Basic auth.
+  KFX downloads, selected-book ZIP download, health endpoint, Argon2id administrator login.
 - Manual panel metadata with an application-owned, versioned schema.
 - Panel geometry: source region, optional expanded zoom viewport and
   page-image crop, with aspect/containment/self-consistency checks.
@@ -64,7 +64,7 @@ quadrants, and not one cropped page per panel.
 - One Docker image running the service by default, non-root/PUID/PGID, health
   check, persistent `/config`, `/output`, `/metadata`, `/work`.
 - Unraid template with WebUI port, source/output/metadata/work mappings and
-  auth token (install through the Unraid WebUI; no host Docker commands).
+  administrator setup/login (install through the Unraid WebUI; no host Docker commands).
 
 ## Not implemented yet
 
@@ -89,12 +89,12 @@ docker run -d --name panelforge \
   -v /srv/panelforge/metadata:/metadata \
   -v /srv/panelforge/work:/work \
   -e PUID=1000 -e PGID=1000 \
-  -e PANELFORGE_AUTH_TOKEN='<long-random-token>' \
-  ghcr.io/jonasbm/panelforge:v0.1.0-rc.1
+  ghcr.io/jonasbm/panelforge:v0.1.0-rc.2
 ```
 
 Open `http://host:8080`. The first run is discovery-only; set automation in
-Settings. Without a token the UI is read-only. See
+Settings. The default installation uses a first-run administrator account and
+Argon2id password login. See
 [docs/operations.md](docs/operations.md), [docs/storage.md](docs/storage.md) and
 [docs/api.md](docs/api.md).
 
@@ -235,8 +235,9 @@ installation.
 - [docs/hybrid-detection.md](docs/hybrid-detection.md) — YOLO26 + CV hybrid, content-aware viewports, precision and lossless pages
 - [docs/multipass-detection.md](docs/multipass-detection.md) — conservative boundary evidence, dialogue coverage, multi-pass benchmark
 - [docs/panel-editor.md](docs/panel-editor.md) — visual editor, overrides, candidates, review policy and Docker/browser tests
-- [docs/release-0.1.0-rc.1.md](docs/release-0.1.0-rc.1.md) — pre-release handover, security, defaults and limitations
+- [docs/release-0.1.0-rc.2.md](docs/release-0.1.0-rc.2.md) — pre-release handover, security, defaults and limitations
 - [docs/install.md](docs/install.md) — public beta installation, Unraid/CA, Docker and upgrade guidance
+- [docs/auth.md](docs/auth.md) — first-run setup, Argon2id login, sessions, CSRF and password reset
 - [docs/cover-thumbnail-test.md](docs/cover-thumbnail-test.md) — PDOC cover thumbnail and stable identifier fix
 - [docs/research.md](docs/research.md) — verified upstream findings and licences
 - [docs/kfx-guided-view.md](docs/kfx-guided-view.md) — panel fragment structure

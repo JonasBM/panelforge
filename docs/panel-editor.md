@@ -34,8 +34,8 @@ paths are never exposed to the browser.
 - Guided View preview in reading order. It crops the **effective viewport**, not
   the activation rectangle, and is clearly labelled as simulated geometry, not
   Kindle rendering.
-- Read-only mode when no auth token is configured; writes need HTTP Basic auth
-  and same-origin requests.
+- Administrator session login with HttpOnly/SameSite cookies and CSRF tokens;
+  legacy HTTP Basic token remains supported for explicit installations.
 
 ## 3. API
 
@@ -121,8 +121,8 @@ convert/re-export publishes the KFX without rerunning detection.
 ## 7. Local demonstration
 
 A disposable instance was created at
-`~/panelforge-test/editor-demo/` with a copied Daemons 0003.1 sample, a
-locally generated auth token, detector `multipass`, and `review_policy=require`.
+`~/panelforge-test/editor-demo/` with a copied Daemons 0003.1 sample, an
+administrator login, detector `multipass`, and `review_policy=require`.
 
 Steps exercised:
 
@@ -187,7 +187,7 @@ Built locally as `panelforge:editor-rc`.
 
 - One-off conversion smoke test: `HxH0398.kfx` produced inside the container,
   18 pages / 127 panels / RTL; host validation passed.
-- Service smoke test with the demo config, auth token, mounted `/config`,
+- Service smoke test with the demo config, administrator login, mounted `/config`,
   `/output`, `/metadata`, `/work` and library: container reported **healthy**,
   `/health` returned status ok, and `/books/1/edit?page=11` returned HTTP 200.
 - The canvas/editor JS is served from `/static/editor.js`; no CDN, external

@@ -47,7 +47,8 @@
   <td>{% if b.output_exists %}<a href="/api/books/{{ b.id }}/download">KFX</a>{% else %}<span class="muted">—</span>{% endif %}</td>
   <td>
     {% if writable %}
-    <form method="post" action="/ui/books/{{ b.id }}/convert"><button class="small">Convert</button></form>
+    <form method="post" action="/ui/books/{{ b.id }}/convert">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small">Convert</button></form>
     {% endif %}
   </td>
 </tr>

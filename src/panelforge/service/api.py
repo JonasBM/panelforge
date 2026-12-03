@@ -20,12 +20,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.background import BackgroundTask
+from starlette.middleware.sessions import SessionMiddleware
 
 from .. import __version__
 from ..config import Settings
 from ..doctor import run_doctor
 from ..exporters.kfx import KFX_EXPORTER_VERSION
 from . import editor as editor_service
+from .auth import SESSION_COOKIE, AuthManager
 from .db import Database
 from .publication import read_manifest, reconcile_publications, safe_join
 from .scanner import scan_once
@@ -42,6 +44,7 @@ STATIC_DIR = WEB_DIR / "static"
 class AppState:
     settings: ServiceSettings
     db: Database
+    auth: AuthManager
     scan_now: threading.Event
     stop_event: threading.Event
     worker_proc: Any = None
@@ -96,14 +99,37 @@ def _auth_ok(request: Request, token: str) -> bool:
     return secrets.compare_digest(password, token)
 
 
+def _session_user(request: Request) -> str | None:
+    try:
+        session = request.session
+    except Exception:
+        return None
+    expires = float(session.get("exp", 0) or 0)
+    if session.get("user") and expires >= time.time():
+        return str(session["user"])
+    if session:
+        session.clear()
+    return None
+
+
+def _csrf_token(request: Request) -> str:
+    try:
+        return str(request.session.get("csrf", ""))
+    except Exception:
+        return ""
+
+
 def _require_read(request: Request) -> None:
+    if _session_user(request):
+        return
     token = request.app.state.ctx.settings.auth_token
-    if token and not _auth_ok(request, token):
-        raise HTTPException(
-            status_code=401,
-            detail="authentication required",
-            headers={"WWW-Authenticate": 'Basic realm="PanelForge"'},
-        )
+    if token and _auth_ok(request, token):
+        return
+    raise HTTPException(
+        status_code=401,
+        detail="authentication required",
+        headers={"WWW-Authenticate": 'Basic realm="PanelForge"'},
+    )
 
 
 def _same_origin(request: Request) -> bool:
@@ -119,21 +145,30 @@ def _same_origin(request: Request) -> bool:
         return False
 
 
-def _require_write(request: Request) -> None:
+async def _require_write(request: Request) -> None:
     if not _same_origin(request):
         raise HTTPException(status_code=403, detail="cross-origin write rejected")
+    if _session_user(request):
+        supplied = request.headers.get("x-csrf-token") or request.query_params.get("_csrf", "")
+        if not supplied and request.headers.get("content-type", "").startswith(
+            ("application/x-www-form-urlencoded", "multipart/form-data")
+        ):
+            form = await request.form()
+            supplied = str(form.get("_csrf", ""))
+        expected = _csrf_token(request)
+        if not expected or not supplied or not secrets.compare_digest(str(supplied), expected):
+            raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
+        return
     token = request.app.state.ctx.settings.auth_token
-    if not token:
-        raise HTTPException(
-            status_code=403,
-            detail="writes are disabled: set PANELFORGE_AUTH_TOKEN to enable them",
-        )
-    if not _auth_ok(request, token):
-        raise HTTPException(
-            status_code=401,
-            detail="authentication required",
-            headers={"WWW-Authenticate": 'Basic realm="PanelForge"'},
-        )
+    if token and _auth_ok(request, token):
+        return
+    if request.app.state.ctx.auth.setup_required:
+        raise HTTPException(status_code=403, detail="administrator setup is required")
+    raise HTTPException(
+        status_code=401,
+        detail="authentication required",
+        headers={"WWW-Authenticate": 'Basic realm="PanelForge"'},
+    )
 
 
 def create_app(
@@ -146,12 +181,20 @@ def create_app(
         settings = ServiceSettings.load(config_dir)
     settings.ensure_dirs()
     settings.save()
+    auth = AuthManager(settings)
+    auth.ensure_files()
+    if auth.setup_required:
+        log.warning(
+            "administrator setup required; read the one-time setup token from %s",
+            settings.config_dir / "setup-token",
+        )
     db = Database(settings.db_path)
     db.migrate()
     db.sync_libraries(settings.libraries)
     ctx = AppState(
         settings=settings,
         db=db,
+        auth=auth,
         scan_now=threading.Event(),
         stop_event=threading.Event(),
     )
@@ -194,6 +237,14 @@ def create_app(
 
     app = FastAPI(title="PanelForge", version=__version__, lifespan=lifespan)
     app.state.ctx = ctx
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=auth.session_secret,
+        session_cookie=SESSION_COOKIE,
+        max_age=int(settings.session_hours * 3600),
+        same_site="lax",
+        https_only=bool(settings.secure_cookies),
+    )
     if STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
@@ -217,19 +268,43 @@ def create_app(
     templates.env.filters["filesize"] = filesize
     templates.env.filters["basename"] = lambda v: Path(str(v)).name
 
+    def _login_session(request: Request, username: str) -> None:
+        request.session.clear()
+        request.session["user"] = username
+        request.session["csrf"] = secrets.token_urlsafe(32)
+        request.session["exp"] = time.time() + int(settings.session_hours * 3600)
+
     def render(request: Request, name: str, active: str, **context: Any) -> HTMLResponse:
+        session_user = _session_user(request)
         base = {
             "request": request,
             "settings": ctx.settings,
             "active": active,
             "version": __version__,
-            "auth_required": bool(ctx.settings.auth_token),
+            "auth_required": bool(auth.admin_exists or auth.legacy_token or auth.setup_required),
+            "session_user": session_user,
+            "csrf_token": _csrf_token(request),
+            "setup_required": auth.setup_required,
             "last_scan": ctx.last_scan,
             "msg": request.query_params.get("msg"),
-            "writable": bool(ctx.settings.auth_token),
+            "writable": bool(session_user or auth.legacy_token),
         }
         base.update(context)
         return templates.TemplateResponse(request, name, base)
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(request: Request, exc: HTTPException):
+        if (
+            exc.status_code == 401
+            and not request.url.path.startswith("/api/")
+            and not auth.legacy_token
+        ):
+            target = "/setup" if auth.setup_required else "/login"
+            return RedirectResponse(target, status_code=303)
+        return JSONResponse(
+            {"detail": exc.detail}, status_code=exc.status_code,
+            headers=exc.headers or None,
+        )
 
     def book_or_404(book_id: int) -> dict[str, Any]:
         book = db.get_book(book_id)
@@ -253,6 +328,126 @@ def create_app(
             return job_id
         except Exception as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    # ---- authentication -------------------------------------------
+
+    @app.get("/api/auth/status")
+    def api_auth_status(request: Request) -> dict[str, Any]:
+        user = _session_user(request)
+        return {
+            "setup_required": auth.setup_required,
+            "admin_exists": auth.admin_exists,
+            "legacy_token": bool(auth.legacy_token),
+            "authenticated": bool(user or (auth.legacy_token and _auth_ok(request, auth.legacy_token))),
+            "username": user or auth.username,
+        }
+
+    @app.get("/setup", response_class=HTMLResponse)
+    def ui_setup(request: Request) -> HTMLResponse:
+        if auth.admin_exists:
+            return RedirectResponse("/login", status_code=303)
+        if auth.legacy_token:
+            return RedirectResponse("/", status_code=303)
+        return render(
+            request, "setup.html", "login",
+            setup_token_path=str(ctx.settings.config_dir / "setup-token"),
+            error=None,
+        )
+
+    @app.post("/setup", response_class=HTMLResponse)
+    async def ui_setup_post(request: Request) -> HTMLResponse:
+        if not auth.setup_required:
+            return RedirectResponse("/login" if auth.admin_exists else "/", status_code=303)
+        form = await request.form()
+        username = str(form.get("username", "admin")).strip()
+        password = str(form.get("password", ""))
+        confirm = str(form.get("confirm", ""))
+        error = None
+        if not auth.verify_setup_token(str(form.get("setup_token", ""))):
+            error = "Invalid setup token. Read it from the setup-token file in /config."
+        elif password != confirm:
+            error = "Passwords do not match."
+        else:
+            try:
+                auth.create_admin(username, password)
+            except Exception as exc:
+                error = str(exc)
+            else:
+                _login_session(request, auth.username or username)
+                return RedirectResponse("/", status_code=303)
+        return render(
+            request, "setup.html", "login",
+            setup_token_path=str(ctx.settings.config_dir / "setup-token"),
+            error=error,
+        )
+
+    @app.get("/login", response_class=HTMLResponse)
+    def ui_login(request: Request) -> HTMLResponse:
+        if auth.setup_required:
+            return RedirectResponse("/setup", status_code=303)
+        if _session_user(request):
+            return RedirectResponse("/", status_code=303)
+        return render(
+            request, "login.html", "login",
+            error=None, legacy_only=bool(auth.legacy_token and not auth.admin_exists),
+        )
+
+    @app.post("/login", response_class=HTMLResponse)
+    async def ui_login_post(request: Request) -> HTMLResponse:
+        if auth.setup_required:
+            return RedirectResponse("/setup", status_code=303)
+        form = await request.form()
+        username = str(form.get("username", ""))
+        password = str(form.get("password", ""))
+        if auth.verify_password(username, password):
+            _login_session(request, auth.username or username)
+            return RedirectResponse("/", status_code=303)
+        return render(
+            request, "login.html", "login",
+            error="Invalid username or password.",
+            legacy_only=bool(auth.legacy_token and not auth.admin_exists),
+        )
+
+    @app.post("/logout", dependencies=[Depends(_require_write)])
+    def ui_logout(request: Request) -> RedirectResponse:
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+
+    @app.get("/account/password", response_class=HTMLResponse,
+             dependencies=[Depends(_require_read)])
+    def ui_account(request: Request) -> HTMLResponse:
+        return render(
+            request, "account.html", "account",
+            error=None, message=None, admin_exists=auth.admin_exists,
+            legacy_token=bool(auth.legacy_token),
+        )
+
+    @app.post("/account/password", response_class=HTMLResponse,
+              dependencies=[Depends(_require_write)])
+    async def ui_account_post(request: Request) -> HTMLResponse:
+        form = await request.form()
+        current = str(form.get("current", ""))
+        new = str(form.get("new", ""))
+        confirm = str(form.get("confirm", ""))
+        error = None
+        message = None
+        if not auth.admin_exists:
+            error = "No administrator password is configured; the legacy token is still active."
+        elif new != confirm:
+            error = "New passwords do not match."
+        else:
+            try:
+                auth.change_password(current, new)
+            except Exception as exc:
+                error = str(exc)
+            else:
+                _login_session(request, auth.username or "")
+                message = "Password changed. Other sessions remain valid until expiry."
+        return render(
+            request, "account.html", "account",
+            error=error, message=message, admin_exists=auth.admin_exists,
+            legacy_token=bool(auth.legacy_token),
+        )
 
     # ---- public ----------------------------------------------------
 
