@@ -99,6 +99,9 @@ with no ComicInfo.
   identities and the frozen KFX exporter are unchanged from RC5.
 - Existing RC4/RC5 manifests remain readable and cached detection remains
   reusable.
+- `opentelemetry-api` is pinned to `1.45.3` to keep FastAPI 0.165 telemetry
+  disabled; the unpinned 1.46 release caused a health-endpoint 500 in a local
+  preflight build.
 - CWA integration is optional/disabled by default; normal ebook imports are
   unaffected.
 - The manual `calibredb` fallback remains external and is not used by the
