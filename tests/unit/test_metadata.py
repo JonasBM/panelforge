@@ -44,6 +44,19 @@ def test_decimal_and_special_tokens_are_preserved():
     assert special.special
 
 
+def test_absent_comicinfo_is_not_reported_as_comicinfo_provenance():
+    merged = merge_metadata(
+        comicinfo=None,
+        filename=parse_filename("Series - Vol. 06", "Series"),
+        default_language="en",
+        cover_page=0,
+        cover_source="page-1",
+    )
+    assert merged.comicinfo_present is False
+    assert merged.metadata_source != "comicinfo"
+    assert merged.provenance["series"] == "filename"
+
+
 def test_merge_precedence_and_fill_only():
     ci = ComicInfo(
         title="Comic Title", series="Series", number="10.5", volume="06",

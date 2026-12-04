@@ -41,9 +41,12 @@ active jobs for one source/profile. `db.enqueue` returns the existing job
 instead of creating a duplicate.
 
 Book states also include `discovered`, `outdated` and `source_missing`.
-Migration v3 adds `book_metadata` (exact series/volume/chapter, authors,
-publisher, description, provenance, external IDs), `series_links` and the
-persistent metadata cache is `/config/metadata-cache.db`. Migration v2 adds
+Migration v4 adds `cwa_handoff` for the optional CWA outbox: book id, KFX
+checksum, ingest/sidecar names, `pending|submitted|confirmed|failed`, attempts,
+CWA book id, timestamps and last error. It is additive and does not change
+existing tables. Migration v3 adds `book_metadata` (exact series/volume/chapter,
+authors, publisher, description, provenance, external IDs), `series_links` and
+the persistent metadata cache is `/config/metadata-cache.db`. Migration v2 adds
 `book_settings(review_policy)` and
 `series_settings(library_id, series, review_policy, alias_of)`. Review policy
 precedence is book override → series policy → global setting. Series aliases
@@ -102,3 +105,6 @@ checksum and only marks changed sources `outdated`.
 - Manual overrides are applied on every re-export.
 - Publication is idempotent via the output checksum and manifest; a restart
   finalizes or discards a staged publication without duplicating books.
+- CWA handoff is keyed by `(book_id, kfx_sha256)`; a receipt confirms the CWA
+  record, and repeated identical publication reuses the outbox row. CWA's
+  duplicate handling must be `ignore` for repeated ingest to be idempotent.

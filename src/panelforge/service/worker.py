@@ -29,6 +29,7 @@ from ..metadata.opf import build_opf
 from ..models import PanelSet
 from ..preview import render_previews
 from ..validation import validate_kfx
+from . import cwa
 from .db import Database
 from .overrides import apply_overrides, load_overrides
 from .publication import (
@@ -464,6 +465,22 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             metadata_source=metadata.metadata_source,
             external_ids=metadata.external_ids.to_dict(),
         )
+        if publish_output and settings.cwa.enabled:
+            try:
+                cwa.submit_book(
+                    settings, db, book=book, kfx=publication.output_path,
+                    opf_bytes=opf_bytes, cover_bytes=cover_sidecar.data,
+                    cover_extension=cover_sidecar.extension, metadata=metadata,
+                )
+            except Exception as exc:
+                log.warning("CWA handoff failed for book %s: %s", book["id"], exc)
+                try:
+                    cwa.record_failure(
+                        settings, db, book=book, kfx=publication.output_path,
+                        error=str(exc),
+                    )
+                except Exception:
+                    log.exception("could not record CWA handoff failure")
         db.log_event(
             "info", "completed",
             f"published {publication.output_relpath}",

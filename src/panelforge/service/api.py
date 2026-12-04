@@ -27,6 +27,7 @@ from ..config import Settings
 from ..detection.review import classify_review
 from ..doctor import run_doctor
 from ..exporters.kfx import KFX_EXPORTER_VERSION
+from . import cwa as cwa_service
 from . import editor as editor_service
 from .auth import SESSION_COOKIE, AuthManager
 from .db import Database
@@ -51,6 +52,7 @@ class AppState:
     worker_proc: Any = None
     worker_stop: Any = None
     scanner_thread: threading.Thread | None = None
+    cwa_thread: threading.Thread | None = None
     last_scan: str | None = None
 
 
@@ -269,6 +271,15 @@ def create_app(
             ctx.scan_now.wait(timeout=max(5, ctx.settings.scan_interval_seconds))
             ctx.scan_now.clear()
 
+    def cwa_loop() -> None:
+        while not ctx.stop_event.is_set():
+            try:
+                for message in cwa_service.reconcile(ctx.settings, db):
+                    log.info("cwa: %s", message)
+            except Exception:
+                log.exception("CWA reconciliation failed")
+            ctx.stop_event.wait(timeout=15)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         for message in reconcile_publications(ctx.settings, db):
@@ -281,11 +292,17 @@ def create_app(
             ctx.scanner_thread.start()
             ctx.worker_proc, ctx.worker_stop = start_worker_process(str(ctx.settings.config_dir))
             log.info("worker process started pid=%s", ctx.worker_proc.pid)
+            ctx.cwa_thread = threading.Thread(
+                target=cwa_loop, name="panelforge-cwa", daemon=True
+            )
+            ctx.cwa_thread.start()
         yield
         ctx.stop_event.set()
         ctx.scan_now.set()
         if ctx.scanner_thread and ctx.scanner_thread.is_alive():
             ctx.scanner_thread.join(timeout=10)
+        if ctx.cwa_thread and ctx.cwa_thread.is_alive():
+            ctx.cwa_thread.join(timeout=5)
         if ctx.worker_stop is not None:
             ctx.worker_stop.set()
         if ctx.worker_proc is not None and ctx.worker_proc.is_alive():
@@ -1015,7 +1032,7 @@ def create_app(
                     "max_attempts", "work_retention_hours", "preview_max_width",
                     "automation_enabled", "review_policy", "framing", "log_level", "detector",
                     "model_dir", "inference_backend", "inference_device", "metadata",
-                    "allow_software_vulkan", "inference_fallback_cpu"):
+                    "allow_software_vulkan", "inference_fallback_cpu", "cwa"):
             if key in payload:
                 updated[key] = payload[key]
         if payload.get("libraries") is not None:
@@ -1023,7 +1040,10 @@ def create_app(
             updated["libraries"] = [lib.to_dict() for lib in libs]
         confirm = bool(payload.get("confirm_full_library", False))
         old_auto = ctx.settings.automation_enabled
-        candidate = ServiceSettings.from_dict(updated)
+        try:
+            candidate = ServiceSettings.from_dict(updated)
+        except Exception as exc:
+            raise HTTPException(400, str(exc)) from exc
         enabling_auto = candidate.automation_enabled and not old_auto
         if enabling_auto and any(lib.automation == "auto" for lib in candidate.libraries) and not confirm:
             estimate = db.overview_counts()["eligible"]
@@ -1221,6 +1241,7 @@ def create_app(
             libraries=db.list_libraries(), paused=db.get_state("worker_paused") == "1",
             counts=db.overview_counts(),
             reexport_count=len(db.list_reexport_candidates()),
+            cwa_status=cwa_service.status(ctx.settings, db),
         )
 
     @app.get("/system", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
@@ -1319,7 +1340,25 @@ def create_app(
                 data["automation"] = mode
             libs.append(data)
         updated["libraries"] = libs
-        candidate = ServiceSettings.from_dict(updated)
+        cwa_data = dict(updated.get("cwa") or {})
+        cwa_data.update({
+            "enabled": str(form.get("cwa_enabled", "")) == "on",
+            "ingest_dir": str(form.get("cwa_ingest_dir", "")).strip(),
+            "handoff_dir": str(form.get("cwa_handoff_dir", "")).strip(),
+            "calibre_config_dir": str(form.get("cwa_calibre_config_dir", "")).strip(),
+            "plugin_dir_in_cwa": str(form.get("cwa_plugin_dir_in_cwa", "")).strip(),
+        })
+        for key in ("retry_minutes", "max_attempts"):
+            try:
+                cwa_data[key] = int(form.get(f"cwa_{key}", cwa_data.get(key)))
+            except (TypeError, ValueError):
+                pass
+        updated["cwa"] = cwa_data
+        try:
+            candidate = ServiceSettings.from_dict(updated)
+        except Exception as exc:
+            log.warning("settings validation failed: %s", exc)
+            return redirect(request, "/settings", "settings+validation+failed")
         confirm = str(form.get("confirm_full_library", "")) == "on"
         if (candidate.automation_enabled and not ctx.settings.automation_enabled
                 and any(lib.automation == "auto" for lib in candidate.libraries)
@@ -1336,6 +1375,57 @@ def create_app(
         ctx.settings = candidate
         app.state.ctx.settings = candidate
         return redirect(request, "/settings", "settings+saved")
+
+    @app.get("/api/cwa/status", dependencies=[Depends(_require_read)])
+    def api_cwa_status() -> dict[str, Any]:
+        return cwa_service.status(ctx.settings, db)
+
+    @app.post("/api/cwa/install-plugin", dependencies=[Depends(_require_write)])
+    async def api_cwa_install_plugin(request: Request) -> dict[str, Any]:
+        payload = await request.json()
+        if not payload.get("confirm"):
+            raise HTTPException(400, "confirm=true is required to install the CWA plugin")
+        try:
+            return cwa_service.install_plugins(ctx.settings)
+        except Exception as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/cwa/submit-completed", dependencies=[Depends(_require_write)])
+    async def api_cwa_submit_completed(request: Request) -> dict[str, Any]:
+        payload = await request.json()
+        if not payload.get("confirm"):
+            raise HTTPException(400, "confirm=true is required to submit completed books")
+        try:
+            return cwa_service.submit_completed(ctx.settings, db)
+        except Exception as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/ui/cwa/install-plugin", dependencies=[Depends(_require_write)])
+    async def ui_cwa_install_plugin(request: Request) -> RedirectResponse:
+        form = await request.form()
+        if str(form.get("confirm", "")) != "on":
+            return redirect(request, "/settings", "cwa+plugin+install+confirmation+required")
+        try:
+            cwa_service.install_plugins(ctx.settings)
+        except Exception as exc:
+            log.warning("CWA plugin install failed: %s", exc)
+            return redirect(request, "/settings", "cwa+plugin+install+failed")
+        return redirect(request, "/settings", "cwa+plugin+installed")
+
+    @app.post("/ui/cwa/submit-completed", dependencies=[Depends(_require_write)])
+    async def ui_cwa_submit_completed(request: Request) -> RedirectResponse:
+        form = await request.form()
+        if str(form.get("confirm", "")) != "on":
+            return redirect(request, "/settings", "cwa+submit+confirmation+required")
+        try:
+            result = cwa_service.submit_completed(ctx.settings, db)
+        except Exception as exc:
+            log.warning("CWA submit completed failed: %s", exc)
+            return redirect(request, "/settings", "cwa+submit+failed")
+        return redirect(
+            request, "/settings",
+            f"cwa+submitted+{result['submitted']}+failed+{result['failed']}+skipped+{result['skipped']}",
+        )
 
     @app.get("/settings/series", response_class=HTMLResponse,
              dependencies=[Depends(_require_read)])

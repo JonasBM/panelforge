@@ -51,6 +51,9 @@ FastAPI's generated OpenAPI docs are at `/docs` and `/openapi.json`.
 | PUT | `/api/series/alias` | set/remove a series alias (`library_id`, `alias`, `canonical`) |
 | GET | `/api/books/{id}/audit` | one-click audit ZIP (metadata, previews, KFX; no source CBZ) |
 | GET | `/api/books/{id}/metadata` | merged bibliographic metadata, provenance and sidecar status |
+| GET | `/api/cwa/status` | optional CWA integration status, plugin installation and outbox counts |
+| POST | `/api/cwa/install-plugin` | confirmed write of the PanelForge Calibre plugin ZIPs/registry into the mounted CWA Calibre config |
+| POST | `/api/cwa/submit-completed` | confirmed handoff of already-published outputs without detection |
 | POST | `/api/jobs/{id}/retry` | retry failed/cancelled/interrupted |
 | POST | `/api/jobs/{id}/priority?priority=N` | set queue priority |
 | GET | `/api/history` | events and jobs |
@@ -86,7 +89,9 @@ streamed from disk; they are not built in memory.
   `overrides.json` format is already supported by the pipeline.
 - **History:** jobs and events.
 - **Settings:** paths/libraries (read-only), automation enablement, scan
-  interval, per-library policy. Enabling full-library automation requires the
+  interval, per-library policy, metadata providers and optional CWA handoff.
+  CWA plugin installation and submission of existing completed books require
+  explicit confirmation. Enabling full-library automation requires the
   explicit confirmation checkbox.
 - **System:** versions, dependencies, exporter/detector availability, counts
   and configured paths.

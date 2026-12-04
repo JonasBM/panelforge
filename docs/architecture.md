@@ -51,6 +51,8 @@ are deliberately absent; the interfaces leave room for them.
 | `panelforge.detection.review` | Blocking/advisory/none review severity; zero-panel full-page classification; post-framing content-completeness reconciliation. |
 | `panelforge.metadata` | ComicInfo preservation, filename parsing, precedence, Mangarr/AniList/MangaUpdates clients, cache and OPF generation. |
 | `panelforge.service.publication` | Atomic KFX plus OPF/cover/metadata sidecar promotion and reconciliation. |
+| `panelforge.service.cwa` | Optional CWA ingest handoff, sidecar store, Calibre plugin installation and persistent outbox receipts/retries. |
+| `panelforge.cwa_plugin` | Calibre metadata-reader and receipt plugin assets packaged into the PanelForge image. |
 | `panelforge.service.editor` | Per-page candidate store, editor payload, validated overrides, approval and page-image access. |
 | `panelforge.benchmark` | ONNX/NCNN CPU/Vulkan benchmark and parity report. |
 | `panelforge.detection.ordering` | RTL recursive X-Y-cut order; LTR row order. |

@@ -78,6 +78,17 @@ page per panel.
   page-1 JPEG cover, author enriched, OPF/KFX valid. Published as
   `v0.1.0-rc.5` (GHCR digest `sha256:fd2b5bd5…5777c`). See
   `docs/metadata.md`, `docs/metadata-export.md`, `docs/calibre-cwa.md`.
+- **Persistent CWA integration (2026-12-04, local validation):** completed KFX
+  is submitted through CWA's own ingest service; an OPF/cover sidecar store is
+  consumed by two narrowly scoped Calibre plugins (metadata reader + receipt).
+  SQLite migration v4 adds an idempotent outbox with receipts/retries. CWA
+  duplicate handling must be `ignore`; auto-convert must ignore KFX. Tested
+  against upstream CWA v4.0.8 / Calibre 9.1.0 with exact KFX/cover checksums,
+  correct title/author/series/index/identifiers and one record after repeat
+  publication. Disabled by default; no CWA database access or external
+  `calibredb` writer. See `docs/cwa-integration.md`.
+- **Metadata provenance fix:** absent ComicInfo no longer reports
+  `metadata_source=comicinfo`.
 - **Calibre integration pilot prepared (2026-12-04, local only):** an isolated
   package at `~/panelforge-test/calibre-pilot/` includes the pilot KFX/OPF/
   cover/metadata, checksum manifest, idempotent importer, validation runner and

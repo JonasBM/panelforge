@@ -15,7 +15,7 @@ def _clean_people(value: str) -> list[str]:
 
 
 def comicinfo_metadata(ci: ComicInfo, *, cover_page: int | None = None,
-                       cover_source: str = "") -> BookMetadata:
+                       cover_source: str = "", present: bool = True) -> BookMetadata:
     """Local ComicInfo values, preserving exact series/volume/chapter strings."""
     chapter_sort, chapter_kind = parse_chapter(ci.number)
     genres = [x.strip() for x in (ci.genre or "").split(",") if x.strip()]
@@ -41,8 +41,8 @@ def comicinfo_metadata(ci: ComicInfo, *, cover_page: int | None = None,
         identifiers=identifiers,
         cover_page=cover_page,
         cover_source=cover_source,
-        comicinfo_present=True,
-        metadata_source="comicinfo",
+        comicinfo_present=present,
+        metadata_source="comicinfo" if present else "local",
         provenance={
             "title": "comicinfo" if ci.title else "empty",
             "series": "comicinfo" if ci.series else "empty",
@@ -94,7 +94,8 @@ def merge_metadata(
     defaults = dict(defaults or {})
     overrides = dict(overrides or {})
     local = comicinfo_metadata(
-        comicinfo or ComicInfo(), cover_page=cover_page, cover_source=cover_source
+        comicinfo or ComicInfo(), cover_page=cover_page, cover_source=cover_source,
+        present=comicinfo is not None,
     )
     file_info = filename or FilenameInfo()
     result = BookMetadata(cover_page=cover_page, cover_source=cover_source)

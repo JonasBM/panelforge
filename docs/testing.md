@@ -21,7 +21,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Current suite: **171 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
+Current suite: **180 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
 
 - coordinate normalisation, window/image inversion, aspect checks;
 - optional viewport expansion, containment validation and JSON round trip;
@@ -38,9 +38,9 @@ Current suite: **171 tests passed** (core, refinement, hybrid, exporter and pers
   and omission, framing-review reconciliation, per-book/series policy precedence,
   series aliases, audit archives, gallery filters and page-progress callbacks;
 - metadata filename grammar, exact decimal/special values, no filename author,
-  ComicInfo/raw preservation, provider matching/cache, URL credential
-  rejection/redaction, OPF generation, actual source-cover sidecars, migration
-  v3 and service metadata artifacts;
+  ComicInfo/raw preservation, absent-ComicInfo provenance, provider
+  matching/cache, URL credential rejection/redaction, OPF generation, actual
+  source-cover sidecars, migrations v3/v4 and service metadata artifacts;
 - region refinement of paired borders, interrupted/bridged gutters, thin
   gutters, T-junctions, single-panel no-split and borderless-splash rejection;
 - RTL X-Y-cut ordering for tall side panels and T-junctions, plus LTR grid order;
@@ -88,11 +88,14 @@ Current suite: **171 tests passed** (core, refinement, hybrid, exporter and pers
 Tests that build a KFX are marked `slow` (normally sub-second to a couple of
 seconds each on this host).
 
-Calibre handoff tests are external to pytest: `scripts/calibre_pilot_validate.py`
-is executed only inside an isolated Calibre library. The prepared pilot was
-exercised locally against a fake `calibredb` (control flow, idempotence,
-interrupted retry and collision checks), not against real Calibre. A real
-Calibre 9.1.0 CWA run is pending; see [calibre-cwa.md](calibre-cwa.md).
+CWA handoff tests cover the persistent outbox, plugin registry installation,
+sidecar/ingest writes, worker submission, API status/confirmation and receipt
+reconciliation. The real integration was exercised against the upstream CWA
+`v4.0.8` image with Calibre 9.1.0: the metadata reader applied title/author/
+series/index/identifiers, the source cover and KFX bytes matched exactly, a
+repeated publication produced one record, and ordinary KFX kept Calibre
+filename metadata. See [cwa-integration.md](cwa-integration.md). The manual
+`calibredb` fallback remains a separate operator path.
 
 Lint:
 

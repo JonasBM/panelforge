@@ -182,7 +182,24 @@ CREATE TABLE IF NOT EXISTS series_links (
 CREATE INDEX IF NOT EXISTS series_links_id_idx ON series_links(provider, provider_id);
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3)]
+SCHEMA_V4 = """
+CREATE TABLE IF NOT EXISTS cwa_handoff (
+    book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    kfx_sha256 TEXT NOT NULL,
+    ingest_name TEXT NOT NULL,
+    sidecar_name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    cwa_book_id INTEGER,
+    submitted_at TEXT,
+    confirmed_at TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cwa_handoff_status_idx ON cwa_handoff(status, updated_at);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4)]
 
 
 def utcnow() -> str:
@@ -688,6 +705,113 @@ class Database:
             return json.loads(row["metadata_json"]) if row else None
         finally:
             conn.close()
+
+    # ---- CWA handoff ----------------------------------------------
+
+    def get_cwa_handoff(self, book_id: int) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute("SELECT * FROM cwa_handoff WHERE book_id=?", (book_id,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def list_cwa_handoffs(self, *, status: str | None = None,
+                          limit: int = 1000) -> list[dict[str, Any]]:
+        conn = self.connect()
+        try:
+            if status:
+                rows = conn.execute(
+                    "SELECT c.*, b.title AS book_title, b.relative_path, b.output_relpath "
+                    "FROM cwa_handoff c JOIN books b ON b.id=c.book_id "
+                    "WHERE c.status=? ORDER BY c.updated_at LIMIT ?",
+                    (status, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT c.*, b.title AS book_title, b.relative_path, b.output_relpath "
+                    "FROM cwa_handoff c JOIN books b ON b.id=c.book_id "
+                    "ORDER BY c.updated_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
+    def cwa_counts(self) -> dict[str, int]:
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) AS n FROM cwa_handoff GROUP BY status"
+            ).fetchall()
+            counts = {str(row["status"]): int(row["n"]) for row in rows}
+            return {
+                "pending": counts.get("pending", 0),
+                "submitted": counts.get("submitted", 0),
+                "confirmed": counts.get("confirmed", 0),
+                "failed": counts.get("failed", 0),
+                "total": sum(counts.values()),
+            }
+        finally:
+            conn.close()
+
+    def upsert_cwa_handoff(self, book_id: int, *, kfx_sha256: str,
+                           ingest_name: str, sidecar_name: str) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            existing = conn.execute(
+                "SELECT kfx_sha256, status FROM cwa_handoff WHERE book_id=?", (book_id,)
+            ).fetchone()
+            if existing and existing["kfx_sha256"] == kfx_sha256 and existing["status"] == "confirmed":
+                return
+            reset = not existing or existing["kfx_sha256"] != kfx_sha256
+            conn.execute(
+                "INSERT INTO cwa_handoff(book_id,kfx_sha256,ingest_name,sidecar_name,status,"
+                "attempts,last_error,updated_at) VALUES(?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(book_id) DO UPDATE SET kfx_sha256=excluded.kfx_sha256,"
+                "ingest_name=excluded.ingest_name,sidecar_name=excluded.sidecar_name,"
+                "status=CASE WHEN cwa_handoff.kfx_sha256=excluded.kfx_sha256 "
+                "THEN cwa_handoff.status ELSE 'pending' END,"
+                "attempts=CASE WHEN cwa_handoff.kfx_sha256=excluded.kfx_sha256 "
+                "THEN cwa_handoff.attempts ELSE 0 END,"
+                "last_error=CASE WHEN cwa_handoff.kfx_sha256=excluded.kfx_sha256 "
+                "THEN cwa_handoff.last_error ELSE NULL END,"
+                "submitted_at=CASE WHEN cwa_handoff.kfx_sha256=excluded.kfx_sha256 "
+                "THEN cwa_handoff.submitted_at ELSE NULL END,"
+                "confirmed_at=CASE WHEN cwa_handoff.kfx_sha256=excluded.kfx_sha256 "
+                "THEN cwa_handoff.confirmed_at ELSE NULL END,updated_at=excluded.updated_at",
+                (book_id, kfx_sha256, ingest_name, sidecar_name,
+                 "pending" if reset or not existing else existing["status"],
+                 0, None, now),
+            )
+
+    def mark_cwa_submitted(self, book_id: int, *, ingest_name: str) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE cwa_handoff SET status='submitted', ingest_name=?, "
+                "attempts=attempts+1, last_error=NULL, submitted_at=?, updated_at=? "
+                "WHERE book_id=?",
+                (ingest_name, now, now, book_id),
+            )
+
+    def mark_cwa_confirmed(self, book_id: int, *, cwa_book_id: int) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE cwa_handoff SET status='confirmed', cwa_book_id=?, "
+                "confirmed_at=?, last_error=NULL, updated_at=? WHERE book_id=?",
+                (cwa_book_id, now, now, book_id),
+            )
+
+    def mark_cwa_failed(self, book_id: int, error: str) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE cwa_handoff SET status='failed', last_error=?, updated_at=? "
+                "WHERE book_id=?",
+                (error[:2000], now, book_id),
+            )
 
     def set_series_link(self, library_id: str, series_key: str, provider: str,
                         provider_id: str, *, method: str, confidence: float | None = None,

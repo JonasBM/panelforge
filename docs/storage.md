@@ -142,6 +142,23 @@ persistent and disposable. `/metadata/<library>/<book>/` contains
 audit copies. Successful `/output/<library>/<book>.kfx` files are accompanied
 by `.opf` and `.cover.<ext>` files.
 
+## 4c. Optional CWA handoff
+
+When enabled, PanelForge adds no new required persistent volume but expects
+three operator-selected mounts:
+
+```text
+/cwa-book-ingest/       # CWA ingest folder, RW
+/cwa-handoff/           # shared sidecars/<sha>.opf|cover + receipts/, RW
+/cwa-calibre-config/    # mounted CWA /config/.config/calibre, RW
+```
+
+`/cwa-handoff` is normally the CWA appdata subdirectory
+`panelforge-cwa`, which CWA sees as `/config/panelforge-cwa`. The CWA plugin
+reads sidecars from there. PanelForge writes no CWA database files and does not
+write into the Calibre library. These paths are optional and unused when the
+integration is disabled.
+
 ## 5. `/work`
 
 ```text

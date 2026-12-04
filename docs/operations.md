@@ -38,6 +38,9 @@ an automation policy. Default is discovery only.
   `PANELFORGE_FRAMING` (`adaptive` default, `legacy`),
   `PANELFORGE_METADATA_ENRICH` (off by default),
   `PANELFORGE_MANGARR_URL`, `PANELFORGE_MANGARR_API_KEY` (environment-only).
+  `PANELFORGE_CWA_ENABLED`, `PANELFORGE_CWA_INGEST_DIR`,
+  `PANELFORGE_CWA_HANDOFF_DIR`, `PANELFORGE_CWA_CALIBRE_CONFIG_DIR`,
+  `PANELFORGE_CWA_PLUGIN_DIR` (integration off by default).
 - Persistent settings: `/config/settings.json` (0600). It contains libraries,
   automation, scan interval, retention, session duration and profile. Legacy
   `PANELFORGE_AUTH_TOKEN` remains environment-only and is never persisted.
@@ -200,15 +203,18 @@ CPU affinity.
   sidecar next to it; manifest v2 records both hashes.
 - External provider lookups are lazy, rate-limited and cached in
   `/config/metadata-cache.db`. Failures are warnings, not conversion failures.
-- Calibre ingestion is an external public-CLI handoff; CWA stays separate and
-  its private database is never accessed. A prepared isolated pilot and exact
-  CWA console commands are in `~/panelforge-test/calibre-pilot/` and
-  [calibre-cwa.md](calibre-cwa.md).
-- Do not write into CWA's ingest directory or assume uncoordinated
-  `calibredb` writes to a live CWA library are safe. CWA ingest auto-convert
-  and the absence of OPF-sidecar input make it unsuitable for the
-  no-reconversion path. A quiesced library window, staging library, or future
-  first-party integration is required.
+- Optional CWA KFX handoff is implemented through CWA's own ingest service plus
+  a Calibre metadata-reader plugin. It is disabled by default and requires
+  PanelForge path mappings, a calibrated CWA WebUI setting (`KFX` ignored by
+  auto-convert, duplicate handling `ignore`) and an explicit **Install /
+  repair CWA plugin** action. See [cwa-integration.md](cwa-integration.md).
+- PanelForge writes only sidecars and an atomic KFX copy to CWA ingest; CWA
+  performs the import. It does not access CWA's database or run an external
+  `calibredb` writer. A manual public-CLI fallback remains documented in
+  [calibre-cwa.md](calibre-cwa.md) for isolated troubleshooting only.
+- CWA ingest without the plugin would lose series/index/identifiers/cover and
+  must not be used as the metadata-preserving path. Direct external
+  `calibredb` writes to a live CWA library remain unsafe.
 - On Unraid, set `PANELFORGE_MANGARR_API_KEY` as a masked container variable;
   it survives recreation and is never stored by PanelForge. `mangarr_url` in
   Settings must not contain credentials.

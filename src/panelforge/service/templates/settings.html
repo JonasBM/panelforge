@@ -25,6 +25,17 @@
 <label><input type="checkbox" name="allow_anilist" {{ 'checked' if settings.metadata.allow_anilist else '' }}> Allow AniList</label>
 <label><input type="checkbox" name="allow_mangaupdates" {{ 'checked' if settings.metadata.allow_mangaupdates else '' }}> Allow MangaUpdates</label>
 <label><input type="checkbox" name="auto_confirm_exact" {{ 'checked' if settings.metadata.auto_confirm_exact else '' }}> Auto-confirm exact title matches</label>
+<h2>CWA integration</h2>
+<p class="muted">Optional KFX handoff to an existing Calibre-Web-Automated container. This does not use external <code>calibredb</code> writers or CWA's database. Configure CWA to ignore KFX in Auto-Convert and set duplicate handling to <code>ignore</code>.</p>
+<label><input type="checkbox" name="cwa_enabled" {{ 'checked' if settings.cwa.enabled else '' }}> Enable automatic CWA handoff of completed KFX</label>
+<p><label>CWA ingest directory <input name="cwa_ingest_dir" value="{{ settings.cwa.ingest_dir }}" placeholder="/cwa-book-ingest"></label></p>
+<p><label>Shared handoff/sidecar directory <input name="cwa_handoff_dir" value="{{ settings.cwa.handoff_dir }}" placeholder="/cwa-handoff"></label></p>
+<p><label>Mounted CWA Calibre config directory <input name="cwa_calibre_config_dir" value="{{ settings.cwa.calibre_config_dir }}" placeholder="/cwa-calibre-config"></label></p>
+<p><label>Plugin directory inside CWA <input name="cwa_plugin_dir_in_cwa" value="{{ settings.cwa.plugin_dir_in_cwa }}" placeholder="/config/.config/calibre/plugins"></label></p>
+<p><label>Retry interval (minutes) <input type="number" min="1" max="1440" name="cwa_retry_minutes" value="{{ settings.cwa.retry_minutes }}"></label>
+<label>Max attempts <input type="number" min="1" max="50" name="cwa_max_attempts" value="{{ settings.cwa.max_attempts }}"></label></p>
+<p class="muted small">Plugin: {{ 'installed' if cwa_status.plugin.installed else 'not installed' }}.
+Handoff: pending {{ cwa_status.counts.pending }}, submitted {{ cwa_status.counts.submitted }}, confirmed {{ cwa_status.counts.confirmed }}, failed {{ cwa_status.counts.failed }}.</p>
 <h2>Guided View framing</h2>
 <p><label>Zoom framing policy
 <select name="framing">
@@ -53,6 +64,20 @@
 {% endfor %}
 <p><label><input type="checkbox" name="confirm_full_library"> I confirm enabling full-library automation may queue the entire existing library.</label></p>
 {% if writable %}<button>Save</button>{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
+</form>
+<form class="panel" method="post" action="/ui/cwa/install-plugin">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+<h2>CWA Calibre plugin</h2>
+<p>Install or repair the two PanelForge Calibre plugins in the mounted CWA Calibre config. The plugin consumes the shared OPF/cover sidecars by KFX checksum; ordinary KFX files are unaffected.</p>
+<label><input type="checkbox" name="confirm"> I confirm writing the PanelForge plugin files and registry entries into the mounted CWA Calibre config.</label>
+{% if writable %}<button>Install / repair CWA plugin</button>{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
+</form>
+<form class="panel" method="post" action="/ui/cwa/submit-completed">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+<h2>Submit existing completed books to CWA</h2>
+<p>Writes sidecars and copies already-published KFX files to CWA. This does not rerun detection or conversion.</p>
+<label><input type="checkbox" name="confirm"> I understand this submits existing completed books.</label>
+{% if writable %}<button>Submit completed books</button>{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
 </form>
 <form class="panel" method="post" action="/ui/books/reexport">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">

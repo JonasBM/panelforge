@@ -41,6 +41,8 @@ Template defaults:
 | Software Vulkan | `PANELFORGE_ALLOW_SOFTWARE_VULKAN=false` by default |
 | Metadata enrichment | `PANELFORGE_METADATA_ENRICH=false` by default; set true and configure Mangarr URL/API key |
 | Mangarr API key | masked `PANELFORGE_MANGARR_API_KEY`; never stored by PanelForge, protect Unraid config backups |
+| CWA handoff | `PANELFORGE_CWA_ENABLED=false`; requires optional path mappings |
+| CWA paths | `PANELFORGE_CWA_INGEST_DIR`, `PANELFORGE_CWA_HANDOFF_DIR`, `PANELFORGE_CWA_CALIBRE_CONFIG_DIR`; CWA plugin path `PANELFORGE_CWA_PLUGIN_DIR` |
 | CPU/memory | `--cpus=2 --memory=4g` (ExtraParams) |
 
 The WebUI URL is `http://[IP]:[PORT:8080]/`. If 8080 is in use, choose another
@@ -105,13 +107,29 @@ inside the image and benchmark/report output goes under `/work`.
   variable (`PANELFORGE_MANGARR_API_KEY`) in the Unraid container WebUI. The
   key survives container recreation, is never stored by PanelForge, and must
   not contain credentials in the URL. Never access Mangarr's database.
-- **Calibre-Web-Automated:** optional and not implemented as an ingest step in
-  this release. PanelForge owns its `/output`; do not write into
-  `/calibre-library` or modify CWA's database. A prepared isolated Calibre
-  pilot is at `~/panelforge-test/calibre-pilot/`; see
-  [calibre-cwa.md](calibre-cwa.md). Do not use CWA's ingest folder for the
-  no-reconversion path, and do not assume uncoordinated `calibredb` writes to
-  the live CWA library are safe.
+- **Calibre-Web-Automated:** optional persistent KFX handoff is implemented
+  through CWA's own ingest service and a Calibre metadata-reader plugin. It is
+  disabled by default. In the Unraid WebUI add PanelForge path mappings for the
+  CWA ingest folder, CWA `.config/calibre` and a CWA `panelforge-cwa` sidecar
+  folder, then use **Settings → CWA Calibre plugin → Install / repair** and
+  enable the integration. In CWA Settings add `KFX` to Auto-Convert ignored
+  formats and set duplicate handling to `ignore`. PanelForge never writes the
+  CWA library or database and does not run an external `calibredb` writer. See
+  [cwa-integration.md](cwa-integration.md). The earlier manual
+  `~/panelforge-test/calibre-pilot/` package remains a fallback test only.
+
+  PanelForge path mappings for this integration (host examples):
+
+  | Host | Container | Mode |
+  |---|---|---|
+  | CWA ingest folder | `/cwa-book-ingest` | RW |
+  | `<CWA appdata>/.config/calibre` | `/cwa-calibre-config` | RW |
+  | `<CWA appdata>/panelforge-cwa` | `/cwa-handoff` | RW |
+
+  CWA already sees the handoff directory as `/config/panelforge-cwa` through
+  its existing `/config` mount. Add `KFX` to CWA Auto-Convert ignored formats,
+  set duplicate handling to `ignore`, then use PanelForge Settings to install
+  the Calibre plugins and enable the handoff.
 - **KCC:** independent; PanelForge does not use its temp directory or modify its
   outputs. The containers can coexist.
 - Do not add `kcc-cloud` or `kckfxgen` as PanelForge dependencies.

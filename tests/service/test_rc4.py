@@ -241,7 +241,7 @@ def test_gallery_filters_pages_by_severity(env):
     assert "No pages match this filter" in empty.text
 
 
-def test_rc4_v2_database_migrates_to_v3_without_losing_state(tmp_path):
+def test_rc4_v2_database_migrates_to_v4_without_losing_state(tmp_path):
     path = tmp_path / "rc4.db"
     db = Database(path)
     conn = db.connect()
@@ -275,7 +275,7 @@ def test_rc4_v2_database_migrates_to_v3_without_losing_state(tmp_path):
     finally:
         conn.close()
 
-    assert db.migrate() == 3
+    assert db.migrate() == 4
     book = db.get_book(1)
     assert book is not None
     assert book["series"] == "Series"
@@ -285,6 +285,7 @@ def test_rc4_v2_database_migrates_to_v3_without_losing_state(tmp_path):
     assert db.get_book_review_policy(1) == "warn"
     assert db.get_series_setting("lib", "Series")["review_policy"] == "full-page"
     assert db.get_book_metadata(1) is None
+    assert db.cwa_counts()["total"] == 0
 
     db.upsert_book_metadata(1, {
         "fields": {

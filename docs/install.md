@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.5`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.6`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -97,6 +97,11 @@ localhost. Do not expose the container directly to the public internet.
   `settings.json` or returned by the API. On Unraid use the masked container
   variable so it survives recreation; never put credentials in the URL. See
   [metadata.md](metadata.md) and [calibre-cwa.md](calibre-cwa.md).
+- Optional CWA KFX handoff is disabled by default. It uses CWA's normal ingest
+  service plus PanelForge Calibre plugins; PanelForge never writes the CWA
+  library or database. Configure the CWA settings and path mappings in
+  [cwa-integration.md](cwa-integration.md). The integration requires `KFX` in
+  CWA's Auto-Convert ignored formats and duplicate handling `ignore`.
 - Open **Review → Edit panels**, inspect the flagged pages, and approve the page
   or whole book. Then **Save & re-export**; cached panels and manual corrections
   are reused without rerunning detection.
@@ -122,7 +127,7 @@ Logs must not contain passwords, hashes, session secrets or legacy tokens.
 
 - `ghcr.io/jonasbm/panelforge:latest` follows the latest tested release intended
   for normal use. Development commits never advance it.
-- Version-specific tags (for example `v0.1.0-rc.5`) are immutable deployment
+- Version-specific tags (for example `v0.1.0-rc.6`) are immutable deployment
   pins for reproducible installs and rollback.
 - Commit tags (`sha-...`) are also published for traceability.
 - Pin a version-specific tag in production; use `latest` only when you intend

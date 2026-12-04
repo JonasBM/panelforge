@@ -61,6 +61,80 @@ class LibraryConfig:
 
 
 @dataclass
+class CwaConfig:
+    """Optional PanelForge -> Calibre-Web-Automated handoff."""
+
+    enabled: bool = field(
+        default_factory=lambda: os.environ.get("PANELFORGE_CWA_ENABLED", "").lower()
+        in {"1", "true", "yes", "on"}
+    )
+    ingest_dir: Path = field(
+        default_factory=lambda: Path(_env("PANELFORGE_CWA_INGEST_DIR", "/cwa-book-ingest"))
+    )
+    handoff_dir: Path = field(
+        default_factory=lambda: Path(_env("PANELFORGE_CWA_HANDOFF_DIR", "/cwa-handoff"))
+    )
+    calibre_config_dir: Path = field(
+        default_factory=lambda: Path(
+            _env("PANELFORGE_CWA_CALIBRE_CONFIG_DIR", "/cwa-calibre-config")
+        )
+    )
+    plugin_dir_in_cwa: str = field(
+        default_factory=lambda: _env(
+            "PANELFORGE_CWA_PLUGIN_DIR", "/config/.config/calibre/plugins"
+        )
+    )
+    retry_minutes: int = 15
+    max_attempts: int = 4
+
+    def validate(self) -> None:
+        if self.retry_minutes < 1 or self.retry_minutes > 24 * 60:
+            raise InputError("CWA retry interval must be between 1 and 1440 minutes")
+        if self.max_attempts < 1 or self.max_attempts > 50:
+            raise InputError("CWA max attempts must be between 1 and 50")
+        if not str(self.plugin_dir_in_cwa).startswith("/"):
+            raise InputError("CWA plugin directory must be an absolute container path")
+        if self.enabled:
+            for label, path in (
+                ("ingest", self.ingest_dir),
+                ("handoff", self.handoff_dir),
+                ("Calibre config", self.calibre_config_dir),
+            ):
+                if not str(path).startswith("/"):
+                    raise InputError(f"CWA {label} directory must be an absolute container path")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "ingest_dir": str(self.ingest_dir),
+            "handoff_dir": str(self.handoff_dir),
+            "calibre_config_dir": str(self.calibre_config_dir),
+            "plugin_dir_in_cwa": self.plugin_dir_in_cwa,
+            "retry_minutes": self.retry_minutes,
+            "max_attempts": self.max_attempts,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> CwaConfig:
+        data = data or {}
+        return cls(
+            enabled=bool(data.get("enabled", False)),
+            ingest_dir=Path(data.get("ingest_dir") or _env("PANELFORGE_CWA_INGEST_DIR", "/cwa-book-ingest")),
+            handoff_dir=Path(data.get("handoff_dir") or _env("PANELFORGE_CWA_HANDOFF_DIR", "/cwa-handoff")),
+            calibre_config_dir=Path(
+                data.get("calibre_config_dir")
+                or _env("PANELFORGE_CWA_CALIBRE_CONFIG_DIR", "/cwa-calibre-config")
+            ),
+            plugin_dir_in_cwa=str(
+                data.get("plugin_dir_in_cwa")
+                or _env("PANELFORGE_CWA_PLUGIN_DIR", "/config/.config/calibre/plugins")
+            ),
+            retry_minutes=int(data.get("retry_minutes", 15)),
+            max_attempts=int(data.get("max_attempts", 4)),
+        )
+
+
+@dataclass
 class ServiceSettings:
     config_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_CONFIG", "/config")))
     output_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_OUTPUT", "/output")))
@@ -90,6 +164,7 @@ class ServiceSettings:
     profile: str = "default"
     log_level: str = field(default_factory=lambda: _env("PANELFORGE_LOG_LEVEL", "INFO"))
     metadata: MetadataConfig = field(default_factory=MetadataConfig)
+    cwa: CwaConfig = field(default_factory=CwaConfig)
     libraries: list[LibraryConfig] = field(default_factory=list)
 
     @property
@@ -135,6 +210,7 @@ class ServiceSettings:
             self.metadata.validate()
         except ValueError as exc:
             raise InputError(str(exc)) from exc
+        self.cwa.validate()
         if self.scan_interval_seconds < 5:
             raise InputError("scan interval must be at least 5 seconds")
         ids = set()
@@ -184,6 +260,7 @@ class ServiceSettings:
             "profile": self.profile,
             "log_level": self.log_level,
             "metadata": self.metadata.to_dict(),
+            "cwa": self.cwa.to_dict(),
             "libraries": [lib.to_dict() for lib in self.libraries],
         }
 
@@ -242,6 +319,7 @@ class ServiceSettings:
             profile=str(data.get("profile", "default")),
             log_level=str(data.get("log_level", _env("PANELFORGE_LOG_LEVEL", "INFO"))),
             metadata=MetadataConfig.from_dict(data.get("metadata")),
+            cwa=CwaConfig.from_dict(data.get("cwa")),
             libraries=libraries,
         )
         settings.validate()
@@ -273,6 +351,15 @@ class ServiceSettings:
                               ("work_dir", "PANELFORGE_WORK")):
                 if os.environ.get(env):
                     setattr(settings, attr, Path(os.environ[env]))
+            if os.environ.get("PANELFORGE_CWA_ENABLED"):
+                settings.cwa.enabled = os.environ["PANELFORGE_CWA_ENABLED"].lower() in {"1", "true", "yes", "on"}
+            for attr, env in (("ingest_dir", "PANELFORGE_CWA_INGEST_DIR"),
+                              ("handoff_dir", "PANELFORGE_CWA_HANDOFF_DIR"),
+                              ("calibre_config_dir", "PANELFORGE_CWA_CALIBRE_CONFIG_DIR")):
+                if os.environ.get(env):
+                    setattr(settings.cwa, attr, Path(os.environ[env]))
+            if os.environ.get("PANELFORGE_CWA_PLUGIN_DIR"):
+                settings.cwa.plugin_dir_in_cwa = os.environ["PANELFORGE_CWA_PLUGIN_DIR"]
             settings.validate()
             return settings
         settings = cls(config_dir=config_dir, libraries=[_default_library()])

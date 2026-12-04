@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "panelforge"
-version = "0.1.0rc5"
+version = "0.1.0rc6"
 description = "Automatic comic panel detection with native Kindle KFX Guided View output"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -54,6 +54,8 @@ where = ["src"]
 "panelforge._vendor.kumiko" = ["*.py", "*.md", "LICENSE"]
 "panelforge._vendor.kumiko.lib" = ["*.py"]
 "panelforge.service" = ["templates/*.html", "static/*.css", "static/*.js", "static/*.png"]
+"panelforge.cwa_plugin.metadata_reader" = ["*.txt"]
+"panelforge.cwa_plugin.receipt" = ["*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

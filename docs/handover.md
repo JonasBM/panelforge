@@ -78,6 +78,17 @@ Date: 2026-12-04. Repository: `https://github.com/JonasBM/panelforge`.
   `calibredb` handoff; CWA remains separate and its DB is never accessed.
   FMA Vol.06 pilot used cached panels (190 pages/908 panels), enriched author
   and exact page-1 JPEG cover. Published in RC5; no deployment or device test.
+- **Persistent CWA integration (2026-12-04, local validation):** completed KFX
+  is handed to CWA's normal ingest with an OPF/cover sidecar store. A Calibre
+  metadata-reader plugin supplies title/authors/series/index/identifiers/cover
+  before add; a receipt plugin records the CWA book id. SQLite outbox migration
+  v4 provides idempotent submit/retry state; CWA duplicate handling `ignore`
+  prevents repeat records. Tested with upstream CWA `v4.0.8` / Calibre 9.1.0:
+  exact KFX/cover checksums, one record after repeated publication, and
+  ordinary KFX unaffected. Disabled by default. See
+  `docs/cwa-integration.md`.
+- **Metadata provenance fix (2026-12-04):** absent ComicInfo no longer reports
+  `metadata_source=comicinfo`; regression-tested with a no-ComicInfo merge.
 - **Calibre integration pilot prepared (2026-12-04, local only):** an isolated
   package at `~/panelforge-test/calibre-pilot/` contains the pilot KFX/OPF/
   cover/metadata, checksum manifest, idempotent importer, validation runner and
