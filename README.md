@@ -103,7 +103,7 @@ docker run -d --name panelforge \
 ```
 
 `latest` follows the latest tested release. Pin a version-specific tag such as
-`v0.1.0-rc.3` for reproducible deployments and rollback. Open `http://host:8080`.
+`v0.1.0-rc.4` for reproducible deployments and rollback. Open `http://host:8080`.
 The first run is discovery-only; set automation in
 Settings. The default installation uses a first-run administrator account and
 Argon2id password login. See

@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.3`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.4`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -116,7 +116,7 @@ Logs must not contain passwords, hashes, session secrets or legacy tokens.
 
 - `ghcr.io/jonasbm/panelforge:latest` follows the latest tested release intended
   for normal use. Development commits never advance it.
-- Version-specific tags (for example `v0.1.0-rc.3`) are immutable deployment
+- Version-specific tags (for example `v0.1.0-rc.4`) are immutable deployment
   pins for reproducible installs and rollback.
 - Commit tags (`sha-...`) are also published for traceability.
 - Pin a version-specific tag in production; use `latest` only when you intend

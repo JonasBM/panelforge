@@ -7,7 +7,11 @@ Date: 2026-12-03. Repository: `https://github.com/JonasBM/panelforge`.
 - **Cover fix (2026-12-03, device-confirmed):** PDOC thumbnail and Guided View
   passed; EBOK thumbnail failed. Production now uses PDOC with stable ASIN and
   `$214` thumbnail. Existing outputs are marked for re-export.
-- **Release preparation (2026-12-03):** v0.1.0-rc.1 is published; v0.1.0-rc.3 is the configurable-password-policy update. See [release-0.1.0-rc.3.md](release-0.1.0-rc.3.md). See [release-0.1.0-rc.3.md](release-0.1.0-rc.3.md).
+- **Release (2026-12-04):** `v0.1.0-rc.4` is published as a GitHub pre-release
+  and `ghcr.io/jonasbm/panelforge:latest`, digest
+  `sha256:a2820ccf8505a59cb51e39ff093531dc5e1201e1e5ee67313c31676b98fac927`.
+  See [release-0.1.0-rc.4.md](release-0.1.0-rc.4.md). Not deployed to Unraid
+  or Community Applications.
 
 - **Phase 1 is accepted.** Both synthetic PoC KFX files passed the physical
   Kindle acceptance tests (12th-gen Paperwhite Signature, firmware

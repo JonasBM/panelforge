@@ -1,9 +1,22 @@
 # PanelForge v0.1.0-rc.4 — integrated release-candidate report
 
-Project version: `0.1.0rc4`. Status: **local release candidate; not published,
-not deployed, not device-tested.**
+Project version: `0.1.0rc4`. Status: **published as a GitHub pre-release and
+public GHCR image; not deployed to Unraid and not device-tested.**
 The accepted adaptive framing implementation remains frozen; this milestone
 does not change its viewport decisions.
+
+| Field | Value |
+|---|---|
+| Repository | `https://github.com/JonasBM/panelforge` |
+| Release tag | `v0.1.0-rc.4` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.4` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` |
+| Commit SHA tag | `ghcr.io/jonasbm/panelforge:sha-9685718` |
+| Published digest | `sha256:a2820ccf8505a59cb51e39ff093531dc5e1201e1e5ee67313c31676b98fac927` |
+| Source commit | `9685718` |
+| Previous recommended release | `v0.1.0-rc.3` |
+| Container port | `8080` |
+| Health endpoint | `GET /health` (public) |
 
 ## 1. RC4 features
 
@@ -226,5 +239,5 @@ framing-review reconciliation.
 - Page-level review classification uses detector reasons and final text
   completeness; art-only missing panels can still be flagged as coverage holes
   and require review.
-- No publication, tag, GHCR push, Unraid deployment or Kindle deployment was
-  performed.
+- Published as a GitHub pre-release and GHCR image; not deployed to Unraid,
+  submitted to Community Applications, or tested on a physical Kindle.
