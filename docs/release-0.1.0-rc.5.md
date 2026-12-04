@@ -1,19 +1,19 @@
 # PanelForge v0.1.0-rc.5 — metadata release candidate
 
-Project version: `0.1.0rc5`. Status: **release candidate; publication details
-are filled in after the release workflow completes.** Not deployed to Unraid
-and not device-tested.
+Project version: `0.1.0rc5`. Status: **published as a GitHub pre-release and
+public GHCR image; not deployed to Unraid and not device-tested.**
 
 | Field | Value |
 |---|---|
 | Repository | `https://github.com/JonasBM/panelforge` |
-| GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.5` (pending) |
+| GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.5` |
 | Release tag | `v0.1.0-rc.5` |
-| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.5` (pending) |
-| Latest image | `ghcr.io/jonasbm/panelforge:latest` (advanced only after release checks) |
-| Source commit | pending |
-| Published digest | pending |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.5` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest; advanced after build-test passed) |
+| Source commit | `9d0a847` |
+| Published digest | `sha256:fd2b5bd5944661c2ed4b8ba427de38a3a73db6ace04ea1c32dafe2840065777c` |
 | Previous recommended release | `v0.1.0-rc.4` |
+| Commit SHA tag | `ghcr.io/jonasbm/panelforge:sha-9d0a847` |
 | Container port | `8080` |
 | Health endpoint | `GET /health` (public) |
 
@@ -144,7 +144,7 @@ query values.
 - RC4 v1 manifest/cache reuse test: passed.
 - Local fake-`calibredb` handoff checks: passed; real Calibre/CWA validation
   remains pending.
-- Docker build and publish: pending release workflow.
+- Docker build and publish: passed; `v0.1.0-rc.5`, `latest` and `sha-9d0a847` share the published digest above.
 - Physical Kindle test: not performed in this milestone.
 
 ## 8. Known limitations

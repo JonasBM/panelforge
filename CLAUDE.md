@@ -67,7 +67,7 @@ page per panel.
   908 panels, 11 mandatory review pages (from 41), 0 omitted substantive text.
   Previous five-chapter annotations preserved at 129/129, 0 FP, IoU 0.972. See
   `docs/release-0.1.0-rc.4.md`.
-- **Metadata preservation/export (2026-12-04, local only):** raw ComicInfo and
+- **Metadata preservation/export (2026-12-04, RC5):** raw ComicInfo and
   exact series/volume/chapter are preserved; filename parsing fixes
   volume-only names and never produces an author. Optional Mangarr public API
   matching plus AniList/MangaUpdates enrichment use a persistent series cache.
@@ -75,8 +75,9 @@ page per panel.
   hashes. Calibre import is an external `calibredb add --empty` →
   `set_metadata OPF` → `add_format KFX` handoff; CWA remains separate and its
   database is never accessed. FMA Vol.06 pilot: 190 pages/908 panels, actual
-  page-1 JPEG cover, author enriched, OPF/KFX valid. See `docs/metadata.md`,
-  `docs/metadata-export.md`, `docs/calibre-cwa.md`.
+  page-1 JPEG cover, author enriched, OPF/KFX valid. Published as
+  `v0.1.0-rc.5` (GHCR digest `sha256:fd2b5bd5…5777c`). See
+  `docs/metadata.md`, `docs/metadata-export.md`, `docs/calibre-cwa.md`.
 - **Calibre integration pilot prepared (2026-12-04, local only):** an isolated
   package at `~/panelforge-test/calibre-pilot/` includes the pilot KFX/OPF/
   cover/metadata, checksum manifest, idempotent importer, validation runner and

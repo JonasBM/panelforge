@@ -1,17 +1,19 @@
 # Handover — Phase 1 accepted, Phase 2 revised after device feedback
 
-Date: 2026-12-03. Repository: `https://github.com/JonasBM/panelforge`.
+Date: 2026-12-04. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
 - **Cover fix (2026-12-03, device-confirmed):** PDOC thumbnail and Guided View
   passed; EBOK thumbnail failed. Production now uses PDOC with stable ASIN and
   `$214` thumbnail. Existing outputs are marked for re-export.
-- **Release (2026-12-04):** `v0.1.0-rc.4` is published as a GitHub pre-release
+- **Release (2026-12-04):** `v0.1.0-rc.5` is published as a GitHub pre-release
   and `ghcr.io/jonasbm/panelforge:latest`, digest
-  `sha256:a2820ccf8505a59cb51e39ff093531dc5e1201e1e5ee67313c31676b98fac927`.
-  See [release-0.1.0-rc.4.md](release-0.1.0-rc.4.md). Not deployed to Unraid
+  `sha256:fd2b5bd5944661c2ed4b8ba427de38a3a73db6ace04ea1c32dafe2840065777c`.
+  See [release-0.1.0-rc.5.md](release-0.1.0-rc.5.md). Not deployed to Unraid
   or Community Applications.
+- **Previous release:** `v0.1.0-rc.4`, GitHub pre-release and GHCR image digest
+  `sha256:a2820ccf8505a59cb51e39ff093531dc5e1201e1e5ee67313c31676b98fac927`.
 
 - **Phase 1 is accepted.** Both synthetic PoC KFX files passed the physical
   Kindle acceptance tests (12th-gen Paperwhite Signature, firmware
@@ -68,14 +70,14 @@ Date: 2026-12-03. Repository: `https://github.com/JonasBM/panelforge`.
   908 panels, 11 mandatory review pages (from 41), 0 omitted substantive text;
   the previous five-chapter regression remains 129/129 with 0 FP and IoU 0.972.
   See `docs/release-0.1.0-rc.4.md`. Not published or device-tested.
-- **Metadata preservation/export (2026-12-04, local only):** exact ComicInfo,
+- **Metadata preservation/export (2026-12-04, RC5):** exact ComicInfo,
   series/volume/chapter and raw XML preservation; volume-only filename parsing
   never derives an author; optional Mangarr public API plus AniList/
   MangaUpdates enrichment uses a persistent series cache; source-cover OPF and
   metadata sidecars are published with each KFX. Calibre import is an external
   `calibredb` handoff; CWA remains separate and its DB is never accessed.
   FMA Vol.06 pilot used cached panels (190 pages/908 panels), enriched author
-  and exact page-1 JPEG cover; no deployment/release/device test.
+  and exact page-1 JPEG cover. Published in RC5; no deployment or device test.
 - **Calibre integration pilot prepared (2026-12-04, local only):** an isolated
   package at `~/panelforge-test/calibre-pilot/` contains the pilot KFX/OPF/
   cover/metadata, checksum manifest, idempotent importer, validation runner and

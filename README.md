@@ -253,8 +253,8 @@ installation.
 - [docs/multipass-detection.md](docs/multipass-detection.md) — conservative boundary evidence, dialogue coverage, multi-pass benchmark
 - [docs/panel-editor.md](docs/panel-editor.md) — visual editor, overrides, candidates, review policy and Docker/browser tests
 - [docs/release-0.1.0-rc.3.md](docs/release-0.1.0-rc.3.md) — pre-release handover, security, defaults and limitations
-- [docs/release-0.1.0-rc.4.md](docs/release-0.1.0-rc.4.md) — RC4 content completeness, review severity, policies, gallery, progress and audit archive
 - [docs/release-0.1.0-rc.5.md](docs/release-0.1.0-rc.5.md) — RC5 metadata preservation, OPF/cover exports, migrations and Calibre boundary
+- [docs/release-0.1.0-rc.4.md](docs/release-0.1.0-rc.4.md) — RC4 content completeness, review severity, policies, gallery, progress and audit archive
 - [docs/metadata.md](docs/metadata.md) — ComicInfo preservation, filename grammar, providers, matching and cache
 - [docs/metadata-export.md](docs/metadata-export.md) — OPF/cover sidecars, manifest and audit
 - [docs/calibre-cwa.md](docs/calibre-cwa.md) — Calibre CLI handoff and CWA boundary
