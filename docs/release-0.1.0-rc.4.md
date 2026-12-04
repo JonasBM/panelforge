@@ -231,6 +231,9 @@ framing-review reconciliation.
 
 - Database migration v2 adds `book_settings` and `series_settings`; no existing
   columns are removed.
+- No new required environment variables and no Unraid template changes. The
+  framing policy remains an optional setting; RC4 usability is managed in the
+  WebUI/API.
 - Cached detection is invalidated when its hybrid/multipass implementation
   version differs; manual overrides remain preserved and are re-applied.
 - Adaptive framing is unchanged from the accepted implementation.
