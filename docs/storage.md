@@ -118,6 +118,11 @@ Each page's `review` object includes `severity` (`none`, `advisory` or
 `review`) in addition to the full reason list. Only `review` holds publication
 under the default policy.
 
+Metadata directories also contain `metadata.json`, exact `ComicInfo.xml` when
+present, and `sidecars/` copies of the OPF and source cover. Successful KFX
+outputs have `<book>.opf` and `<book>.cover.jpg|png|gif` beside them. The
+`metadata-cache.db` file lives under `/config` and is persistent.
+
 Detected panels may include an optional `viewport` rectangle larger than
 `source` so the zoom keeps border-crossing dialogue. Adaptive framing omits it
 when the source is already sufficient; old panels without it remain valid
@@ -128,6 +133,14 @@ Overrides are applied after detection and survive detector upgrades while the
 source checksum is unchanged: a detector change reuses the cached panels when an
 override file exists. If the source changes, the file is preserved but not
 applied blindly; the page is re-detected and the book is flagged outdated.
+
+## 4b. Metadata cache and output sidecars
+
+`/config/metadata-cache.db` stores series-level provider responses; it is
+persistent and disposable. `/metadata/<library>/<book>/` contains
+`metadata.json`, exact `ComicInfo.xml` when present, `sidecars/` OPF/cover
+audit copies. Successful `/output/<library>/<book>.kfx` files are accompanied
+by `.opf` and `.cover.<ext>` files.
 
 ## 5. `/work`
 

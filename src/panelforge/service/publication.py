@@ -27,7 +27,7 @@ from .settings import ServiceSettings
 log = logging.getLogger("panelforge.publication")
 
 MANIFEST_SCHEMA = "panelforge.manifest"
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2
 
 
 @dataclass
@@ -150,6 +150,13 @@ def publish(
     review_reasons: list[str],
     page_count: int | None = None,
     publish_output: bool = True,
+    metadata_json: str | None = None,
+    comicinfo_xml: bytes | None = None,
+    opf_bytes: bytes | None = None,
+    cover_bytes: bytes | None = None,
+    cover_extension: str = "jpg",
+    metadata_source: str = "",
+    external_ids: dict[str, str] | None = None,
 ) -> Publication:
     out_rel = output_relpath(
         settings, db, library_id=book["library_id"],
@@ -160,6 +167,13 @@ def publish(
         relative_path=book["relative_path"], sha256=source_sha256, book_id=book["id"],
     )
     out_path = safe_join(settings.output_dir, out_rel)
+    opf_rel = str(Path(out_rel).with_suffix(".opf")) if opf_bytes is not None else ""
+    cover_rel = (
+        str(Path(out_rel).with_name(Path(out_rel).stem + f".cover.{cover_extension}"))
+        if cover_bytes is not None else ""
+    )
+    opf_path = safe_join(settings.output_dir, opf_rel) if opf_rel else None
+    cover_path = safe_join(settings.output_dir, cover_rel) if cover_rel else None
     meta_dir = safe_join(settings.metadata_dir, meta_rel)
     meta_dir.mkdir(parents=True, exist_ok=True)
     staging = meta_dir / f".staging-{job_id or 0}-{uuid.uuid4().hex}"
@@ -177,8 +191,21 @@ def publish(
         existing_overrides = meta_dir / "overrides.json"
         if existing_overrides.is_file():
             shutil.copy2(existing_overrides, staging / "overrides.json")
+        if metadata_json is not None:
+            (staging / "metadata.json").write_text(metadata_json, encoding="utf-8")
+        if comicinfo_xml is not None:
+            (staging / "ComicInfo.xml").write_bytes(comicinfo_xml)
+        sidecars = staging / "sidecars"
+        if opf_bytes is not None or cover_bytes is not None:
+            sidecars.mkdir()
+            if opf_bytes is not None:
+                (sidecars / Path(out_rel).with_suffix(".opf").name).write_bytes(opf_bytes)
+            if cover_bytes is not None:
+                (sidecars / (Path(out_rel).stem + f".cover.{cover_extension}")).write_bytes(cover_bytes)
 
         work_sha, work_size = _sha256_file(kfx_path)
+        opf_sha = hashlib.sha256(opf_bytes).hexdigest() if opf_bytes is not None else ""
+        cover_sha = hashlib.sha256(cover_bytes).hexdigest() if cover_bytes is not None else ""
         manifest: dict[str, Any] = {
             "schema": MANIFEST_SCHEMA,
             "version": MANIFEST_VERSION,
@@ -193,6 +220,22 @@ def publish(
             "output_sha256": work_sha,
             "output_size": work_size,
             "metadata_relpath": meta_rel,
+            "metadata_source": metadata_source,
+            "external_ids": dict(external_ids or {}),
+            "opf_relpath": opf_rel,
+            "opf_sha256": opf_sha,
+            "cover_relpath": cover_rel,
+            "cover_sha256": cover_sha,
+            "cover_media_type": (
+                "image/png" if cover_extension == "png"
+                else "image/gif" if cover_extension == "gif" else "image/jpeg"
+            ),
+            "sidecar_metadata_relpaths": {
+                "metadata": "metadata.json" if metadata_json is not None else "",
+                "comicinfo": "ComicInfo.xml" if comicinfo_xml is not None else "",
+                "opf": f"sidecars/{Path(out_rel).with_suffix('.opf').name}" if opf_bytes is not None else "",
+                "cover": f"sidecars/{Path(out_rel).stem}.cover.{cover_extension}" if cover_bytes is not None else "",
+            },
             "detector_version": detector_version,
             "exporter_version": exporter_version,
             "review_required": review_required,
@@ -208,12 +251,22 @@ def publish(
             published_sha, published_size = _sha256_file(out_path)
             if published_sha != work_sha or published_size != work_size:
                 raise RuntimeError("published KFX checksum mismatch")
+            if opf_path is not None and opf_bytes is not None:
+                _copy_atomic(sidecars / Path(opf_rel).name, opf_path)
+                if _sha256_file(opf_path)[0] != opf_sha:
+                    raise RuntimeError("published OPF checksum mismatch")
+            if cover_path is not None and cover_bytes is not None:
+                _copy_atomic(sidecars / Path(cover_rel).name, cover_path)
+                if _sha256_file(cover_path)[0] != cover_sha:
+                    raise RuntimeError("published cover checksum mismatch")
             manifest["status"] = "complete"
         else:
             manifest["status"] = "needs_review"
             manifest["output_relpath"] = ""
             manifest["output_sha256"] = ""
             manifest["output_size"] = 0
+            manifest["opf_relpath"] = ""
+            manifest["cover_relpath"] = ""
         _write_json(staging / "manifest.json", manifest)
 
         # Promote metadata. panels/report/manifest last so a crash leaves a
@@ -225,8 +278,14 @@ def publish(
             os.replace(staging / "previews", old)
         if (staging / "overrides.json").is_file():
             os.replace(staging / "overrides.json", meta_dir / "overrides.json")
-        for name in ("panels.json", "report.json", "manifest.json"):
-            os.replace(staging / name, meta_dir / name)
+        if (staging / "sidecars").is_dir():
+            old = meta_dir / "sidecars"
+            if old.exists():
+                shutil.rmtree(old)
+            os.replace(staging / "sidecars", old)
+        for name in ("metadata.json", "ComicInfo.xml", "panels.json", "report.json", "manifest.json"):
+            if (staging / name).is_file():
+                os.replace(staging / name, meta_dir / name)
         _fsync_dir(meta_dir)
         staging.rmdir()
 
@@ -262,6 +321,38 @@ def read_manifest(metadata_dir: Path) -> dict[str, Any] | None:
         return None
 
 
+def _reconcile_sidecars(
+    settings: ServiceSettings,
+    db: Database,
+    book: dict[str, Any],
+    manifest: dict[str, Any],
+    meta_dir: Path,
+) -> None:
+    """Verify/restore OPF+cover output sidecars from the metadata audit copy."""
+    for key, rel_key, sidecar_rel_key in (
+        ("opf_sha256", "opf_relpath", "opf"),
+        ("cover_sha256", "cover_relpath", "cover"),
+    ):
+        rel = manifest.get(rel_key) or ""
+        expected = manifest.get(key) or ""
+        if not rel or not expected:
+            continue
+        try:
+            target = safe_join(settings.output_dir, rel)
+        except ValueError:
+            db.mark_output_missing(book["id"], "metadata sidecar path invalid")
+            continue
+        if target.is_file() and _sha256_file(target)[0] == expected:
+            continue
+        source_name = ((manifest.get("sidecar_metadata_relpaths") or {}).get(sidecar_rel_key) or "")
+        source = safe_join(meta_dir, source_name) if source_name else None
+        if source is not None and source.is_file():
+            _copy_atomic(source, target)
+            if _sha256_file(target)[0] == expected:
+                continue
+        db.mark_output_missing(book["id"], f"metadata sidecar missing: {Path(rel).name}")
+
+
 def reconcile_publications(settings: ServiceSettings, db: Database) -> list[str]:
     """Finalize staged publications whose output is valid; flag missing output."""
     messages: list[str] = []
@@ -287,7 +378,13 @@ def reconcile_publications(settings: ServiceSettings, db: Database) -> list[str]
                         if old.exists():
                             shutil.rmtree(old)
                         os.replace(staging / "previews", old)
-                    for name in ("overrides.json", "panels.json", "report.json", "manifest.json"):
+                    if (staging / "sidecars").is_dir():
+                        old = meta_dir / "sidecars"
+                        if old.exists():
+                            shutil.rmtree(old)
+                        os.replace(staging / "sidecars", old)
+                    for name in ("overrides.json", "metadata.json", "ComicInfo.xml",
+                                 "panels.json", "report.json", "manifest.json"):
                         if (staging / name).is_file():
                             os.replace(staging / name, meta_dir / name)
                     staging.rmdir()
@@ -327,6 +424,9 @@ def reconcile_publications(settings: ServiceSettings, db: Database) -> list[str]
             if book.get("output_relpath"):
                 try:
                     if safe_join(settings.output_dir, book["output_relpath"]).is_file():
+                        _reconcile_sidecars(
+                            settings, db, book, manifest, manifest_path.parent
+                        )
                         continue
                 except ValueError:
                     pass
@@ -337,6 +437,9 @@ def reconcile_publications(settings: ServiceSettings, db: Database) -> list[str]
             if out_path.is_file():
                 sha, size = _sha256_file(out_path)
                 if sha == manifest.get("output_sha256") and size == manifest.get("output_size"):
+                    _reconcile_sidecars(
+                        settings, db, book, manifest, manifest_path.parent
+                    )
                     db.record_publication(
                         book["id"], job_id=None,
                         review_required=bool(manifest.get("review_required")),

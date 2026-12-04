@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -13,6 +12,9 @@ from typing import Any
 
 from ..cbz import open_archive, resolve_direction
 from ..errors import InputError
+from ..metadata.config import MetadataConfig
+from ..metadata.enrich import resolve_metadata
+from ..metadata.filenames import parse_filename
 from .db import Database
 from .settings import LibraryConfig, ServiceSettings
 
@@ -20,12 +22,6 @@ log = logging.getLogger("panelforge.scanner")
 
 ARCHIVE_SUFFIXES = {".cbz", ".zip"}
 SKIP_DIRS = {"@eadir", "#recycle", ".recycle", "__macosx", "$recycle.bin", ".trash"}
-_CHAPTER_RE = re.compile(
-    r"^(?P<series>.+?)\s+-\s+"
-    r"(?:(?:vol(?:ume)?\.?)\s*(?P<volume>[\d.]+)\s+)?"
-    r"(?:(?:ch(?:apter|\.)?)\s*(?P<chapter>[\d.]+)|c(?P<chapter2>\d+))",
-    re.IGNORECASE,
-)
 _scan_lock = threading.Lock()
 
 
@@ -60,12 +56,14 @@ class ScanSummary:
 def identify(archive, library: LibraryConfig, relative_path: str) -> dict[str, Any]:
     ci = archive.comicinfo
     stem = Path(relative_path).stem
-    parent = Path(relative_path).parent.name
-    match = _CHAPTER_RE.match(stem)
-    series = ci.series or (match.group("series").strip() if match else "") or parent or stem
-    volume = ci.volume or (match.group("volume") if match else "") or None
-    chapter = ci.number or (match.group("chapter") or match.group("chapter2") if match else "") or None
-    title = ci.title or stem
+    parent_path = Path(relative_path).parent
+    parent = parent_path.name
+    parent_parent = parent_path.parent.name
+    parsed = parse_filename(stem, parent, parent_parent=parent_parent)
+    series = ci.series or parsed.series or parent or stem
+    volume = ci.volume or parsed.volume or None
+    chapter = ci.number or parsed.chapter or None
+    title = ci.title or parsed.title or stem
     direction, _source = resolve_direction(archive, default=library.default_direction)
     return {
         "series": series or None,
@@ -189,6 +187,21 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                                 **meta,
                             }
                             book_id, created, changed = db.upsert_book(data)
+                            try:
+                                local_meta = resolve_metadata(
+                                    archive,
+                                    parse_filename(
+                                        Path(rel).stem, Path(rel).parent.name,
+                                        parent_parent=Path(rel).parent.parent.name,
+                                    ),
+                                    parent=Path(rel).parent.name,
+                                    parent_parent=Path(rel).parent.parent.name,
+                                    config=MetadataConfig(enabled=False),
+                                ).metadata
+                                local_meta.series = str(meta.get("series") or local_meta.series)
+                                db.upsert_book_metadata(book_id, local_meta.to_dict())
+                            except Exception as exc:
+                                log.warning("metadata scan failed for %s: %s", rel, exc)
                             st2 = path.stat()
                             if st2.st_size != st.st_size or st2.st_mtime_ns != st.st_mtime_ns:
                                 summary.unstable_skipped += 1

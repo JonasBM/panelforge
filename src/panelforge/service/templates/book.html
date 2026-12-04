@@ -23,6 +23,7 @@
       <tr><th>Source SHA</th><td class="mono small">{{ (book.source_sha256 or '')[:24] }}</td></tr>
       <tr><th>Output</th><td>{{ book.output_relpath or '—' }}{% if book.output_sha256 %}<div class="mono small">{{ book.output_sha256[:24] }}</div>{% endif %}</td></tr>
       <tr><th>Detector</th><td>{{ book.detector_version or '—' }}</td></tr>
+      <tr><th>Metadata</th><td>{% if book_metadata and book_metadata.fields %}author: {{ book_metadata.fields.authors.value|join(', ') or '—' }} · series: {{ book_metadata.fields.series.value or '—' }} · volume: {{ book_metadata.fields.volume.value or '—' }} · chapter: {{ book_metadata.fields.chapter.value or '—' }}{% else %}<span class="muted">not recorded</span>{% endif %}</td></tr>
       <tr><th>Guided View framing</th><td>{% if framing_status.recorded %}{{ framing_status.policy }}{% if framing_status.outdated %} <span class="badge warn">current setting is {{ framing_status.current_policy }}; re-export required</span>{% endif %}{% else %}<span class="muted">not recorded</span>{% endif %}</td></tr>
       <tr><th>Exporter</th><td>{{ book.exporter_version or '—' }}{% if book.exporter_outdated %} <span class="badge warn">re-export required</span>{% endif %}</td></tr>
     </table>

@@ -50,6 +50,7 @@ FastAPI's generated OpenAPI docs are at `/docs` and `/openapi.json`.
 | PUT | `/api/series/review-policy` | set per-series review policy (`library_id`, `series`, `policy`) |
 | PUT | `/api/series/alias` | set/remove a series alias (`library_id`, `alias`, `canonical`) |
 | GET | `/api/books/{id}/audit` | one-click audit ZIP (metadata, previews, KFX; no source CBZ) |
+| GET | `/api/books/{id}/metadata` | merged bibliographic metadata, provenance and sidecar status |
 | POST | `/api/jobs/{id}/retry` | retry failed/cancelled/interrupted |
 | POST | `/api/jobs/{id}/priority?priority=N` | set queue priority |
 | GET | `/api/history` | events and jobs |

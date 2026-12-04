@@ -69,12 +69,38 @@ class ComicInfo:
     number: str = ""
     volume: str = ""
     writer: str = ""
+    penciller: str = ""
+    inker: str = ""
+    colorist: str = ""
+    letterer: str = ""
+    cover_artist: str = ""
+    editor: str = ""
+    translator: str = ""
     publisher: str = ""
-    language: str = "en"
+    language: str = ""
     summary: str = ""
+    year: str = ""
+    month: str = ""
+    day: str = ""
+    genre: str = ""
+    tags: str = ""
+    web: str = ""
+    notes: str = ""
+    characters: str = ""
+    teams: str = ""
+    locations: str = ""
+    story_arc: str = ""
+    alternate_series: str = ""
+    alternate_number: str = ""
+    format: str = ""
+    age_rating: str = ""
+    community_rating: str = ""
+    scan_information: str = ""
+    review: str = ""
     manga: str = ""
     page_count: int | None = None
     front_cover: int | None = None  # 0-based image index from <Pages>
+    extra: dict[str, str] = field(default_factory=dict)
 
     @property
     def display_title(self) -> str:
@@ -113,6 +139,8 @@ class BookArchive:
     size: int
     images: list[zipfile.ZipInfo] = field(default_factory=list)
     comicinfo: ComicInfo = field(default_factory=ComicInfo)
+    comicinfo_xml: bytes | None = None
+    comicinfo_sha256: str | None = None
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -192,18 +220,58 @@ def _parse_comicinfo(data: bytes, warnings: list[str]) -> ComicInfo:
             if kind in {"frontcover", "cover"} and image.isdigit():
                 front_cover = int(image)
                 break
+    known = {
+        "Title", "Series", "Number", "Volume", "Writer", "Penciller", "Inker",
+        "Colorist", "Letterer", "CoverArtist", "Editor", "Translator",
+        "Publisher", "LanguageISO", "Summary", "Year", "Month", "Day",
+        "Genre", "Tags", "Web", "Notes", "Characters", "Teams", "Locations",
+        "StoryArc", "AlternateSeries", "AlternateNumber", "Format",
+        "AgeRating", "CommunityRating", "ScanInformation", "Review", "Manga",
+        "PageCount", "Pages",
+    }
+    extra = {
+        node.tag: (node.text or "").strip()
+        for node in list(root)
+        if node.tag not in known and (node.text or "").strip()
+    }
     return ComicInfo(
         title=text("Title"),
         series=text("Series"),
         number=text("Number"),
         volume=text("Volume"),
         writer=text("Writer"),
+        penciller=text("Penciller"),
+        inker=text("Inker"),
+        colorist=text("Colorist"),
+        letterer=text("Letterer"),
+        cover_artist=text("CoverArtist"),
+        editor=text("Editor"),
+        translator=text("Translator"),
         publisher=text("Publisher"),
-        language=text("LanguageISO") or "en",
+        language=text("LanguageISO"),
         summary=text("Summary"),
+        year=text("Year"),
+        month=text("Month"),
+        day=text("Day"),
+        genre=text("Genre"),
+        tags=text("Tags"),
+        web=text("Web"),
+        notes=text("Notes"),
+        characters=text("Characters"),
+        teams=text("Teams"),
+        locations=text("Locations"),
+        story_arc=text("StoryArc"),
+        alternate_series=text("AlternateSeries"),
+        alternate_number=text("AlternateNumber"),
+        format=text("Format"),
+        age_rating=text("AgeRating"),
+        community_rating=text("CommunityRating"),
+        scan_information=text("ScanInformation"),
+        review=text("Review"),
         manga=text("Manga"),
         page_count=page_count,
         front_cover=front_cover,
+        extra=extra,
     )
 
 
@@ -276,8 +344,15 @@ def open_archive(path: Path | str) -> BookArchive:
                 f"ComicInfo.xml declares {comicinfo.page_count} pages, archive has {len(images)}"
             )
 
-    return BookArchive(path=path, sha256=digest.hexdigest(), size=size, images=images,
-                       comicinfo=comicinfo, warnings=warnings)
+    return BookArchive(
+        path=path, sha256=digest.hexdigest(), size=size, images=images,
+        comicinfo=comicinfo,
+        comicinfo_xml=comicinfo_data,
+        comicinfo_sha256=(
+            hashlib.sha256(comicinfo_data).hexdigest() if comicinfo_data else None
+        ),
+        warnings=warnings,
+    )
 
 
 def resolve_direction(

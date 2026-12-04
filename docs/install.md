@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.4`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.5`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -91,6 +91,12 @@ localhost. Do not expose the container directly to the public internet.
   (metadata, previews and KFX, never the source CBZ) and a per-book policy
   selector. Settings → Series policies and aliases manages series-wide policy
   and canonical names.
+- Optional metadata enrichment is disabled by default. Enable it under
+  Settings → Metadata providers and supply the Mangarr URL. The Mangarr API key
+  is environment-only (`PANELFORGE_MANGARR_API_KEY`), never stored in
+  `settings.json` or returned by the API. On Unraid use the masked container
+  variable so it survives recreation; never put credentials in the URL. See
+  [metadata.md](metadata.md) and [calibre-cwa.md](calibre-cwa.md).
 - Open **Review → Edit panels**, inspect the flagged pages, and approve the page
   or whole book. Then **Save & re-export**; cached panels and manual corrections
   are reused without rerunning detection.
@@ -116,7 +122,7 @@ Logs must not contain passwords, hashes, session secrets or legacy tokens.
 
 - `ghcr.io/jonasbm/panelforge:latest` follows the latest tested release intended
   for normal use. Development commits never advance it.
-- Version-specific tags (for example `v0.1.0-rc.4`) are immutable deployment
+- Version-specific tags (for example `v0.1.0-rc.5`) are immutable deployment
   pins for reproducible installs and rollback.
 - Commit tags (`sha-...`) are also published for traceability.
 - Pin a version-specific tag in production; use `latest` only when you intend

@@ -49,6 +49,8 @@ are deliberately absent; the interfaces leave room for them.
 | `panelforge.detection.multipass` | Conservative boundary evidence, framed blank panels, dialogue coverage and targeted second-pass diagnostics. |
 | `panelforge.detection.framing` | Post-detection adaptive/legacy viewport policy, cached text-box extraction, window/image recomputation and coverage/utilization diagnostics. Never runs inference. |
 | `panelforge.detection.review` | Blocking/advisory/none review severity; zero-panel full-page classification; post-framing content-completeness reconciliation. |
+| `panelforge.metadata` | ComicInfo preservation, filename parsing, precedence, Mangarr/AniList/MangaUpdates clients, cache and OPF generation. |
+| `panelforge.service.publication` | Atomic KFX plus OPF/cover/metadata sidecar promotion and reconciliation. |
 | `panelforge.service.editor` | Per-page candidate store, editor payload, validated overrides, approval and page-image access. |
 | `panelforge.benchmark` | ONNX/NCNN CPU/Vulkan benchmark and parity report. |
 | `panelforge.detection.ordering` | RTL recursive X-Y-cut order; LTR row order. |
@@ -225,7 +227,7 @@ is hardcoded in processing logic; the Unraid template supplies defaults.
   device-tested.
 - No manual panel editor UI yet (overrides JSON is supported by the pipeline).
 - No chapter aggregation yet.
-- No optional Calibre ingest integration yet.
+- Calibre ingestion is an external OPF/KFX handoff; CWA remains separate and its private database is never accessed.
 - One worker process; increasing concurrency needs an explicit design.
 - No spread splitting into two logical pages; a wide page remains one page.
 - Review is read-only; manual corrections use the supported overrides JSON but

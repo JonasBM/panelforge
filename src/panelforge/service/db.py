@@ -129,7 +129,60 @@ CREATE INDEX IF NOT EXISTS series_settings_alias_idx
     ON series_settings(library_id, alias_of);
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2)]
+SCHEMA_V3 = """
+CREATE TABLE IF NOT EXISTS book_metadata (
+    book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT '',
+    display_title TEXT NOT NULL DEFAULT '',
+    title_sort TEXT NOT NULL DEFAULT '',
+    series TEXT NOT NULL DEFAULT '',
+    series_key TEXT NOT NULL DEFAULT '',
+    series_sort TEXT NOT NULL DEFAULT '',
+    volume TEXT NOT NULL DEFAULT '',
+    volume_sort REAL,
+    chapter TEXT NOT NULL DEFAULT '',
+    chapter_sort REAL,
+    chapter_kind TEXT NOT NULL DEFAULT 'none',
+    authors_json TEXT NOT NULL DEFAULT '[]',
+    author_sort TEXT NOT NULL DEFAULT '',
+    publisher TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    year INTEGER,
+    genres_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT '',
+    cover_page INTEGER,
+    cover_source TEXT NOT NULL DEFAULT '',
+    comicinfo_sha256 TEXT,
+    comicinfo_present INTEGER NOT NULL DEFAULT 0,
+    mangarr_series_id TEXT,
+    anilist_id TEXT,
+    mangaupdates_id TEXT,
+    match_method TEXT,
+    match_confidence REAL,
+    metadata_source TEXT NOT NULL DEFAULT 'none',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS book_metadata_series_idx
+    ON book_metadata(series_sort, volume_sort, chapter_sort);
+CREATE INDEX IF NOT EXISTS book_metadata_ids_idx
+    ON book_metadata(mangarr_series_id, anilist_id, mangaupdates_id);
+CREATE TABLE IF NOT EXISTS series_links (
+    library_id TEXT NOT NULL,
+    series_key TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    confidence REAL,
+    method TEXT NOT NULL,
+    confirmed INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (library_id, series_key, provider)
+);
+CREATE INDEX IF NOT EXISTS series_links_id_idx ON series_links(provider, provider_id);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3)]
 
 
 def utcnow() -> str:
@@ -563,6 +616,102 @@ class Database:
                 "review": review, "queued": queued, "active": active,
                 "missing": missing, "discovered": discovered, "eligible": eligible,
             }
+        finally:
+            conn.close()
+
+    def upsert_book_metadata(self, book_id: int, data: dict[str, Any]) -> None:
+        fields = data.get("fields") or {}
+        values = {name: (fields.get(name) or {}).get("value") for name in fields}
+        now = utcnow()
+        with self.transaction() as conn:
+            if conn.execute("SELECT 1 FROM books WHERE id=?", (book_id,)).fetchone() is None:
+                raise InputError(f"book {book_id} does not exist")
+            conn.execute(
+                "INSERT INTO book_metadata(book_id,title,display_title,title_sort,series,"
+                "series_key,series_sort,volume,volume_sort,chapter,chapter_sort,chapter_kind,"
+                "authors_json,author_sort,publisher,language,description,year,genres_json,"
+                "status,cover_page,cover_source,comicinfo_sha256,comicinfo_present,"
+                "mangarr_series_id,anilist_id,mangaupdates_id,match_method,match_confidence,"
+                "metadata_source,metadata_json,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(book_id) DO UPDATE SET title=excluded.title,display_title=excluded.display_title,"
+                "title_sort=excluded.title_sort,series=excluded.series,series_key=excluded.series_key,"
+                "series_sort=excluded.series_sort,volume=excluded.volume,volume_sort=excluded.volume_sort,"
+                "chapter=excluded.chapter,chapter_sort=excluded.chapter_sort,chapter_kind=excluded.chapter_kind,"
+                "authors_json=excluded.authors_json,author_sort=excluded.author_sort,publisher=excluded.publisher,"
+                "language=excluded.language,description=excluded.description,year=excluded.year,"
+                "genres_json=excluded.genres_json,status=excluded.status,cover_page=excluded.cover_page,"
+                "cover_source=excluded.cover_source,comicinfo_sha256=excluded.comicinfo_sha256,"
+                "comicinfo_present=excluded.comicinfo_present,mangarr_series_id=excluded.mangarr_series_id,"
+                "anilist_id=excluded.anilist_id,mangaupdates_id=excluded.mangaupdates_id,"
+                "match_method=excluded.match_method,match_confidence=excluded.match_confidence,"
+                "metadata_source=excluded.metadata_source,metadata_json=excluded.metadata_json,"
+                "updated_at=excluded.updated_at",
+                (
+                    book_id, values.get("title", ""), data.get("display_title", ""),
+                    values.get("title", "").casefold(), values.get("series", ""),
+                    normalize_metadata_key(values.get("series", "")), values.get("series", "").casefold(),
+                    values.get("volume", ""), data.get("volume_sort"),
+                    values.get("chapter", ""), data.get("chapter_sort"),
+                    data.get("chapter_kind", "none"),
+                    json.dumps(values.get("authors", []), ensure_ascii=False),
+                    ", ".join(values.get("authors", [])).casefold(),
+                    values.get("publisher", ""), values.get("language", ""),
+                    values.get("description", ""), values.get("year"),
+                    json.dumps(values.get("genres", []), ensure_ascii=False),
+                    "", data.get("cover", {}).get("page_index"),
+                    data.get("cover", {}).get("source", ""),
+                    data.get("comicinfo", {}).get("sha256"),
+                    1 if data.get("comicinfo", {}).get("present") else 0,
+                    (data.get("external_ids") or {}).get("mangarr"),
+                    (data.get("external_ids") or {}).get("anilist"),
+                    (data.get("external_ids") or {}).get("mangaupdates"),
+                    (data.get("match") or {}).get("method"),
+                    (data.get("match") or {}).get("confidence"),
+                    data.get("metadata_source", "local"),
+                    json.dumps(data, ensure_ascii=False), now,
+                ),
+            )
+            conn.execute(
+                "UPDATE books SET series=COALESCE(NULLIF(?,''),series),"
+                "volume=COALESCE(NULLIF(?,''),volume),chapter=COALESCE(NULLIF(?,''),chapter),"
+                "title=COALESCE(NULLIF(?,''),title),updated_at=? WHERE id=?",
+                (values.get("series", ""), values.get("volume", ""),
+                 values.get("chapter", ""), values.get("display_title", ""), now, book_id),
+            )
+
+    def get_book_metadata(self, book_id: int) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT metadata_json FROM book_metadata WHERE book_id=?", (book_id,)
+            ).fetchone()
+            return json.loads(row["metadata_json"]) if row else None
+        finally:
+            conn.close()
+
+    def set_series_link(self, library_id: str, series_key: str, provider: str,
+                        provider_id: str, *, method: str, confidence: float | None = None,
+                        confirmed: bool = False) -> None:
+        with self.transaction() as conn:
+            conn.execute(
+                "INSERT INTO series_links(library_id,series_key,provider,provider_id,"
+                "confidence,method,confirmed,updated_at) VALUES(?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(library_id,series_key,provider) DO UPDATE SET "
+                "provider_id=excluded.provider_id,confidence=excluded.confidence,"
+                "method=excluded.method,confirmed=excluded.confirmed,updated_at=excluded.updated_at",
+                (library_id, series_key, provider, provider_id, confidence, method,
+                 1 if confirmed else 0, utcnow()),
+            )
+
+    def get_series_link(self, library_id: str, series_key: str,
+                        provider: str) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM series_links WHERE library_id=? AND series_key=? AND provider=?",
+                (library_id, series_key, provider),
+            ).fetchone()
+            return dict(row) if row else None
         finally:
             conn.close()
 
@@ -1059,3 +1208,11 @@ class Database:
                   data: Any = None) -> None:
         with self.transaction() as conn:
             self._event(conn, book_id, job_id, level, event, message, data)
+
+
+def normalize_metadata_key(value: str | None) -> str:
+    import re
+    import unicodedata
+    text = unicodedata.normalize("NFKC", value or "").casefold()
+    text = re.sub(r"[\W_]+", " ", text, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", text).strip()

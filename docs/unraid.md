@@ -39,6 +39,8 @@ Template defaults:
 | Guided View framing | `PANELFORGE_FRAMING=adaptive` (default, source-tight content-first) or `legacy` |
 | Inference backend | `PANELFORGE_INFERENCE_BACKEND=onnx-cpu` (default), `ncnn-cpu`, `ncnn-vulkan`, `auto` |
 | Software Vulkan | `PANELFORGE_ALLOW_SOFTWARE_VULKAN=false` by default |
+| Metadata enrichment | `PANELFORGE_METADATA_ENRICH=false` by default; set true and configure Mangarr URL/API key |
+| Mangarr API key | masked `PANELFORGE_MANGARR_API_KEY`; never stored by PanelForge, protect Unraid config backups |
 | CPU/memory | `--cpus=2 --memory=4g` (ExtraParams) |
 
 The WebUI URL is `http://[IP]:[PORT:8080]/`. If 8080 is in use, choose another
@@ -97,12 +99,19 @@ inside the image and benchmark/report output goes under `/work`.
 
 ## Integrations
 
-- **Mangarr:** PanelForge reads `/mnt/user/manga` read-only. No
-  Mangarr database or API changes. Mangarr remains the acquisition/organizer.
+- **Mangarr:** PanelForge reads `/mnt/user/manga` read-only. Optional
+  metadata matching uses Mangarr's authenticated public `/api/v1` API only;
+  configure the URL in Settings and the API key as a masked environment
+  variable (`PANELFORGE_MANGARR_API_KEY`) in the Unraid container WebUI. The
+  key survives container recreation, is never stored by PanelForge, and must
+  not contain credentials in the URL. Never access Mangarr's database.
 - **Calibre-Web-Automated:** optional and not implemented as an ingest step in
   this release. PanelForge owns its `/output`; do not write into
-  `/calibre-library` or modify CWA's database. ChatGPT validates CWA settings
-  separately.
+  `/calibre-library` or modify CWA's database. A prepared isolated Calibre
+  pilot is at `~/panelforge-test/calibre-pilot/`; see
+  [calibre-cwa.md](calibre-cwa.md). Do not use CWA's ingest folder for the
+  no-reconversion path, and do not assume uncoordinated `calibredb` writes to
+  the live CWA library are safe.
 - **KCC:** independent; PanelForge does not use its temp directory or modify its
   outputs. The containers can coexist.
 - Do not add `kcc-cloud` or `kckfxgen` as PanelForge dependencies.

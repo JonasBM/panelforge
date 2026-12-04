@@ -35,7 +35,9 @@ an automation policy. Default is discovery only.
   `PANELFORGE_INFERENCE_DEVICE`, `PANELFORGE_ALLOW_SOFTWARE_VULKAN`,
   `PANELFORGE_INFERENCE_FALLBACK_CPU`, `PANELFORGE_MODEL_DIR`,
   `PANELFORGE_REVIEW_POLICY` (`require` default, `warn`, `full-page`),
-  `PANELFORGE_FRAMING` (`adaptive` default, `legacy`).
+  `PANELFORGE_FRAMING` (`adaptive` default, `legacy`),
+  `PANELFORGE_METADATA_ENRICH` (off by default),
+  `PANELFORGE_MANGARR_URL`, `PANELFORGE_MANGARR_API_KEY` (environment-only).
 - Persistent settings: `/config/settings.json` (0600). It contains libraries,
   automation, scan interval, retention, session duration and profile. Legacy
   `PANELFORGE_AUTH_TOKEN` remains environment-only and is never persisted.
@@ -188,7 +190,30 @@ CPU affinity.
   from cached sources and text boxes. Manual viewport overrides are preserved.
   See [adaptive-framing.md](adaptive-framing.md).
 
-## 8a. RC4 review and audit usability
+## 8a. Metadata and provider operations
+
+- Metadata enrichment is optional and disabled by default. Configure it in
+  Settings → Metadata providers. The Mangarr API key is environment-only and is
+  never persisted, returned, or logged.
+- Book metadata lives in `book_metadata`; exact raw ComicInfo is copied to the
+  metadata directory. Successful KFX output has a source-cover OPF and cover
+  sidecar next to it; manifest v2 records both hashes.
+- External provider lookups are lazy, rate-limited and cached in
+  `/config/metadata-cache.db`. Failures are warnings, not conversion failures.
+- Calibre ingestion is an external public-CLI handoff; CWA stays separate and
+  its private database is never accessed. A prepared isolated pilot and exact
+  CWA console commands are in `~/panelforge-test/calibre-pilot/` and
+  [calibre-cwa.md](calibre-cwa.md).
+- Do not write into CWA's ingest directory or assume uncoordinated
+  `calibredb` writes to a live CWA library are safe. CWA ingest auto-convert
+  and the absence of OPF-sidecar input make it unsuitable for the
+  no-reconversion path. A quiesced library window, staging library, or future
+  first-party integration is required.
+- On Unraid, set `PANELFORGE_MANGARR_API_KEY` as a masked container variable;
+  it survives recreation and is never stored by PanelForge. `mangarr_url` in
+  Settings must not contain credentials.
+
+## 8b. RC4 review and audit usability
 
 - Review severity is `review`, `advisory` or `none`. Only `review` pages hold
   publication under `require`; advisory reasons remain visible. Zero-panel

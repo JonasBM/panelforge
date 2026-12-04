@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import InputError
+from ..metadata.config import MetadataConfig
 from ..models import normalize_direction
 
 SETTINGS_FILE = "settings.json"
@@ -88,6 +89,7 @@ class ServiceSettings:
     auth_token: str = field(default_factory=lambda: _env("PANELFORGE_AUTH_TOKEN", ""))
     profile: str = "default"
     log_level: str = field(default_factory=lambda: _env("PANELFORGE_LOG_LEVEL", "INFO"))
+    metadata: MetadataConfig = field(default_factory=MetadataConfig)
     libraries: list[LibraryConfig] = field(default_factory=list)
 
     @property
@@ -105,6 +107,10 @@ class ServiceSettings:
     @property
     def settings_path(self) -> Path:
         return self.config_dir / SETTINGS_FILE
+
+    @property
+    def metadata_cache_path(self) -> Path:
+        return self.config_dir / "metadata-cache.db"
 
     def library(self, library_id: str) -> LibraryConfig:
         for lib in self.libraries:
@@ -125,6 +131,10 @@ class ServiceSettings:
             raise InputError("invalid inference backend")
         if self.port <= 0 or self.port > 65535:
             raise InputError(f"invalid port {self.port}")
+        try:
+            self.metadata.validate()
+        except ValueError as exc:
+            raise InputError(str(exc)) from exc
         if self.scan_interval_seconds < 5:
             raise InputError("scan interval must be at least 5 seconds")
         ids = set()
@@ -173,6 +183,7 @@ class ServiceSettings:
             "auth_token": "",
             "profile": self.profile,
             "log_level": self.log_level,
+            "metadata": self.metadata.to_dict(),
             "libraries": [lib.to_dict() for lib in self.libraries],
         }
 
@@ -230,6 +241,7 @@ class ServiceSettings:
             auth_token=str(data.get("auth_token", _env("PANELFORGE_AUTH_TOKEN", ""))),
             profile=str(data.get("profile", "default")),
             log_level=str(data.get("log_level", _env("PANELFORGE_LOG_LEVEL", "INFO"))),
+            metadata=MetadataConfig.from_dict(data.get("metadata")),
             libraries=libraries,
         )
         settings.validate()

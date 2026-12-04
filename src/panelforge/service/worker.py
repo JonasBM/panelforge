@@ -20,6 +20,12 @@ from ..errors import PanelDataError
 from ..exporters import export_kfx
 from ..exporters.kfx import KFX_EXPORTER_VERSION
 from ..imaging import load_pages, pages_to_descriptors
+from ..metadata.cache import MetadataCache
+from ..metadata.config import MetadataConfig
+from ..metadata.cover import extract_cover
+from ..metadata.enrich import resolve_metadata
+from ..metadata.filenames import parse_filename
+from ..metadata.opf import build_opf
 from ..models import PanelSet
 from ..preview import render_previews
 from ..validation import validate_kfx
@@ -80,6 +86,49 @@ def _detector_identity(settings: ServiceSettings) -> str:
         spec = load_model(settings.model_dir, verify=False)
         return f"multipass:{MULTIPASS_VERSION}:{spec.version}:{settings.inference_backend}"
     return KUMIKO_VERSION
+
+
+def _resolve_book_metadata(settings: ServiceSettings, db, book: dict[str, Any],
+                            archive, source: Path):
+    relative = Path(book["relative_path"])
+    parsed = parse_filename(
+        relative.stem, relative.parent.name,
+        parent_parent=relative.parent.parent.name,
+    )
+    existing = None
+    try:
+        existing = db.get_book_metadata(int(book["id"]))
+    except Exception:
+        existing = None
+    overrides: dict[str, Any] = {}
+    if existing:
+        ids = {
+            key: str(value)
+            for key, value in (existing.get("external_ids") or {}).items()
+            if value
+        }
+        if ids:
+            overrides["identifiers"] = ids
+    try:
+        cache = MetadataCache(settings.metadata_cache_path)
+        resolution = resolve_metadata(
+            archive, parsed, parent=relative.parent.name,
+            parent_parent=relative.parent.parent.name,
+            overrides=overrides,
+            config=settings.metadata, cache=cache,
+        )
+        return resolution.metadata, resolution.warnings
+    except Exception as exc:
+        # Metadata is optional; never fail a conversion because a provider
+        # cache or optional public service is unavailable.
+        local = resolve_metadata(
+            archive, parsed, parent=relative.parent.name,
+            parent_parent=relative.parent.parent.name,
+            overrides=overrides,
+            config=MetadataConfig(enabled=False),
+            cache=None,
+        )
+        return local.metadata, [f"metadata enrichment skipped: {exc}"] + local.warnings
 
 
 def _framing_margin(settings: ServiceSettings) -> float:
@@ -220,6 +269,10 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
         if book.get("source_sha256") and source_sha != book["source_sha256"]:
             raise SourceChanged("source archive changed after discovery")
         archive = open_archive(source)
+        metadata, metadata_warnings = _resolve_book_metadata(
+            settings, db, book, archive, source
+        )
+        db.upsert_book_metadata(int(book["id"]), metadata.to_dict())
 
         force = str(job.get("action") or "convert") in {"redetect", "rebuild"}
         panel_set, cached_report, cache_warnings, cached_detector = _cached_panels(
@@ -271,6 +324,18 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
                 )
                 warnings.extend(override_warnings)
 
+        warnings.extend(metadata_warnings)
+        panel_set.book.update({
+            "title": metadata.display_title or metadata.title or panel_set.book.get("title", ""),
+            "author": metadata.author,
+            "publisher": metadata.publisher,
+            "language": metadata.language,
+            "description": metadata.description,
+            "series": metadata.series,
+            "volume": metadata.volume,
+            "chapter": metadata.chapter,
+            "metadata": metadata.to_dict(),
+        })
         descriptors = pages_to_descriptors(pages)
         panel_set.book["source"] = {
             "name": book["relative_path"],
@@ -322,24 +387,28 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             "panels": panel_set.panel_count(),
             "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
             "review_policy": review_policy,
+            "metadata_source": metadata.metadata_source,
+            "external_ids": metadata.external_ids.to_dict(),
         })
         if db.cancel_requested(job_id):
             raise JobCancelled()
 
         db.set_stage(job_id, "exporting", progress=0.65, message="building KFX")
         kfx_path = workdir / "book.kfx"
-        archive_meta = archive.default_metadata()
-        title = book.get("title") or archive_meta.get("title") or book["relative_path"]
+        title = metadata.display_title or metadata.title or book.get("title") or book["relative_path"]
+        cover_index = metadata.cover_page
+        if cover_index is None or cover_index < 0 or cover_index >= len(pages):
+            cover_index = archive.cover_index()
         export_kfx(
             pages, panel_set, kfx_path,
             title=title,
-            author=archive_meta.get("author", ""),
-            publisher=archive_meta.get("publisher", ""),
-            language=archive_meta.get("language", "en"),
-            description=archive_meta.get("description", ""),
+            author=metadata.author,
+            publisher=metadata.publisher,
+            language=metadata.language or "en",
+            description=metadata.description,
             direction=book["direction"],
             margin=framing_margin,
-            cover_page=archive.cover_index(),
+            cover_page=cover_index,
         )
         if db.cancel_requested(job_id):
             raise JobCancelled()
@@ -349,6 +418,17 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
         if not validation.ok:
             raise RuntimeError("KFX validation failed: " + "; ".join(validation.errors))
 
+        cover_sidecar = extract_cover(archive, cover_index)
+        cover_filename = (
+            Path(book["relative_path"]).with_suffix("").name
+            + f".cover.{cover_sidecar.extension}"
+        )
+        opf_bytes = build_opf(
+            metadata, source_sha256=source_sha,
+            cover_filename=cover_filename,
+            cover_media_type=cover_sidecar.media_type,
+        )
+        metadata_json = json.dumps(metadata.to_dict(), indent=2, ensure_ascii=False) + "\n"
         previews: dict[str, bytes] = {}
         try:
             preview_dir = workdir / "previews"
@@ -376,6 +456,13 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             detector_version=detector_version, exporter_version=KFX_EXPORTER_VERSION,
             review_required=review_required, review_reasons=review_reasons,
             page_count=len(pages), publish_output=publish_output,
+            metadata_json=metadata_json,
+            comicinfo_xml=archive.comicinfo_xml,
+            opf_bytes=opf_bytes,
+            cover_bytes=cover_sidecar.data,
+            cover_extension=cover_sidecar.extension,
+            metadata_source=metadata.metadata_source,
+            external_ids=metadata.external_ids.to_dict(),
         )
         db.log_event(
             "info", "completed",

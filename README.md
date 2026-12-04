@@ -55,6 +55,10 @@ quadrants, and not one cropped page per panel.
 - RC4 review usability: blocking/advisory severity, per-book and per-series
   review policies, series aliases, filtered preview gallery, page-level live
   progress and one-click audit ZIP download.
+- Metadata preservation and export: exact ComicInfo/volume/chapter values,
+  filename volume parsing without author fallback, optional Mangarr/AniList/
+  MangaUpdates enrichment with a persistent series cache, actual source-cover
+  OPF sidecars and a separate Calibre handoff.
 - Manual panel metadata with an application-owned, versioned schema.
 - Panel geometry: source region, optional expanded zoom viewport and
   page-image crop, with aspect/containment/self-consistency checks. Adaptive
@@ -81,7 +85,7 @@ quadrants, and not one cropped page per panel.
 ## Not implemented yet
 
 - Chapter aggregation into volumes/collections.
-- Optional Calibre-Web-Automated ingest publishing.
+- Automatic Calibre-Web-Automated ingest publishing (explicit OPF/KFX Calibre handoff is implemented separately).
 - Device validation of automatically detected KFX (CV or model).
 - Actual AMD Radeon 610M benchmark on Unraid; local benchmark used an NVIDIA
   GPU and does not establish AMD performance.
@@ -103,7 +107,7 @@ docker run -d --name panelforge \
 ```
 
 `latest` follows the latest tested release. Pin a version-specific tag such as
-`v0.1.0-rc.4` for reproducible deployments and rollback. Open `http://host:8080`.
+`v0.1.0-rc.5` for reproducible deployments and rollback. Open `http://host:8080`.
 The first run is discovery-only; set automation in
 Settings. The default installation uses a first-run administrator account and
 Argon2id password login. See
@@ -250,6 +254,11 @@ installation.
 - [docs/panel-editor.md](docs/panel-editor.md) — visual editor, overrides, candidates, review policy and Docker/browser tests
 - [docs/release-0.1.0-rc.3.md](docs/release-0.1.0-rc.3.md) — pre-release handover, security, defaults and limitations
 - [docs/release-0.1.0-rc.4.md](docs/release-0.1.0-rc.4.md) — RC4 content completeness, review severity, policies, gallery, progress and audit archive
+- [docs/release-0.1.0-rc.5.md](docs/release-0.1.0-rc.5.md) — RC5 metadata preservation, OPF/cover exports, migrations and Calibre boundary
+- [docs/metadata.md](docs/metadata.md) — ComicInfo preservation, filename grammar, providers, matching and cache
+- [docs/metadata-export.md](docs/metadata-export.md) — OPF/cover sidecars, manifest and audit
+- [docs/calibre-cwa.md](docs/calibre-cwa.md) — Calibre CLI handoff and CWA boundary
+- [docs/metadata-pilot.md](docs/metadata-pilot.md) — Fullmetal Alchemist Vol. 06 local pilot
 - [docs/install.md](docs/install.md) — public beta installation, Unraid/CA, Docker and upgrade guidance
 - [docs/auth.md](docs/auth.md) — first-run setup, Argon2id login, sessions, CSRF and password reset
 - [docs/cover-thumbnail-test.md](docs/cover-thumbnail-test.md) — PDOC cover thumbnail and stable identifier fix

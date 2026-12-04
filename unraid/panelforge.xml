@@ -79,6 +79,15 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
   <Config Name="Inference backend" Target="PANELFORGE_INFERENCE_BACKEND" Default="onnx-cpu" Mode=""
           Description="Model backend: onnx-cpu (baseline), ncnn-cpu, ncnn-vulkan or auto"
           Type="Variable" Display="advanced" Required="false" Mask="false">onnx-cpu</Config>
+  <Config Name="Metadata enrichment" Target="PANELFORGE_METADATA_ENRICH" Default="false" Mode=""
+          Description="Enable optional Mangarr/AniList/MangaUpdates enrichment. Off by default."
+          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <Config Name="Mangarr URL" Target="PANELFORGE_MANGARR_URL" Default="" Mode=""
+          Description="Mangarr public API base URL, e.g. http://mangarr:3000. Do not embed credentials."
+          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Mangarr API key" Target="PANELFORGE_MANGARR_API_KEY" Default="" Mode=""
+          Description="Mangarr API key (X-Api-Key). Stored in the Unraid template, shown masked, and never persisted by PanelForge. Protect Unraid config backups; rotate if exposed."
+          Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
   <Config Name="Allow software Vulkan" Target="PANELFORGE_ALLOW_SOFTWARE_VULKAN" Default="false" Mode=""
           Description="Allow Lavapipe/software Vulkan. Leave false to fall back to CPU unless a hardware GPU is available."
           Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>

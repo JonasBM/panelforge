@@ -21,7 +21,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Current suite: **156 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
+Current suite: **171 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
 
 - coordinate normalisation, window/image inversion, aspect checks;
 - optional viewport expansion, containment validation and JSON round trip;
@@ -37,6 +37,10 @@ Current suite: **156 tests passed** (core, refinement, hybrid, exporter and pers
 - RC4 review severity, zero-panel advisory classification, content completeness
   and omission, framing-review reconciliation, per-book/series policy precedence,
   series aliases, audit archives, gallery filters and page-progress callbacks;
+- metadata filename grammar, exact decimal/special values, no filename author,
+  ComicInfo/raw preservation, provider matching/cache, URL credential
+  rejection/redaction, OPF generation, actual source-cover sidecars, migration
+  v3 and service metadata artifacts;
 - region refinement of paired borders, interrupted/bridged gutters, thin
   gutters, T-junctions, single-panel no-split and borderless-splash rejection;
 - RTL X-Y-cut ordering for tall side panels and T-junctions, plus LTR grid order;
@@ -83,6 +87,12 @@ Current suite: **156 tests passed** (core, refinement, hybrid, exporter and pers
 
 Tests that build a KFX are marked `slow` (normally sub-second to a couple of
 seconds each on this host).
+
+Calibre handoff tests are external to pytest: `scripts/calibre_pilot_validate.py`
+is executed only inside an isolated Calibre library. The prepared pilot was
+exercised locally against a fake `calibredb` (control flow, idempotence,
+interrupted retry and collision checks), not against real Calibre. A real
+Calibre 9.1.0 CWA run is pending; see [calibre-cwa.md](calibre-cwa.md).
 
 Lint:
 

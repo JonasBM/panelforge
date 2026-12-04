@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 from dataclasses import dataclass, field
@@ -21,6 +22,11 @@ from .detection.review import reconcile_after_framing
 from .errors import InputError, PanelDataError, ValidationFailure
 from .exporters import KfxExportResult, export_kfx
 from .imaging import PageImage, inspect_pages, load_pages, pages_to_descriptors
+from .metadata.config import MetadataConfig
+from .metadata.cover import extract_cover
+from .metadata.enrich import resolve_metadata
+from .metadata.filenames import parse_filename
+from .metadata.opf import build_opf
 from .models import PanelSet
 from .validation import KfxReport, validate_kfx
 
@@ -104,12 +110,22 @@ def inspect(path: Path | str) -> dict[str, Any]:
             "title": ci.title,
             "series": ci.series,
             "number": ci.number,
+            "volume": ci.volume,
             "writer": ci.writer,
             "publisher": ci.publisher,
             "language": ci.language,
             "manga": ci.manga,
             "page_count": ci.page_count,
             "summary": ci.summary,
+            "year": ci.year,
+            "month": ci.month,
+            "day": ci.day,
+            "genre": ci.genre,
+            "tags": ci.tags,
+            "web": ci.web,
+            "notes": ci.notes,
+            "front_cover": ci.front_cover,
+            "comicinfo_sha256": archive.comicinfo_sha256,
         },
         "metadata": archive.default_metadata(),
         "pages": [
@@ -328,6 +344,72 @@ def _output_path(input_path: Path, output: Path | str | None, suffix: str = ".kf
     return out
 
 
+def _resolve_local_metadata(
+    archive: BookArchive,
+    input_path: Path,
+    metadata_values: dict[str, Any],
+) -> Any:
+    relative = Path(archive.path.name)
+    parsed = parse_filename(
+        relative.stem, input_path.parent.name,
+        parent_parent=input_path.parent.parent.name,
+    )
+    result = resolve_metadata(
+        archive, parsed,
+        parent=input_path.parent.name,
+        parent_parent=input_path.parent.parent.name,
+        overrides=metadata_values,
+        config=MetadataConfig(enabled=False),
+    )
+    return result.metadata
+
+
+def _write_bytes_atomic(path: Path, data: bytes) -> None:
+    import tempfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _write_metadata_sidecars(
+    final: Path, metadata: Any, cover: Any, *, source_sha256: str,
+    comicinfo_xml: bytes | None = None,
+) -> list[Path]:
+    """Write OPF, metadata.json and the actual source cover beside a KFX."""
+    cover_name = final.stem + f".cover.{cover.extension}"
+    opf = build_opf(
+        metadata, source_sha256=source_sha256,
+        cover_filename=cover_name, cover_media_type=cover.media_type,
+    )
+    paths = [
+        final.with_suffix(".opf"),
+        final.with_name(cover_name),
+        final.with_name(final.stem + ".metadata.json"),
+    ]
+    _write_bytes_atomic(paths[0], opf)
+    _write_bytes_atomic(paths[1], cover.data)
+    _write_bytes_atomic(
+        paths[2],
+        (json.dumps(metadata.to_dict(), indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+    )
+    if comicinfo_xml is not None:
+        paths.append(final.with_name(final.stem + ".ComicInfo.xml"))
+        _write_bytes_atomic(paths[-1], comicinfo_xml)
+    return paths
+
+
 def export(
     path: Path | str,
     output: Path | str | None,
@@ -397,6 +479,27 @@ def export(
     )
     if panel_set.book.get("source", {}).get("sha256") != archive.sha256:
         raise PanelDataError("source archive changed while reading it")
+    local_metadata = _resolve_local_metadata(archive, input_path, {
+        "title": meta.get("title", ""),
+        "authors": [meta.get("author", "")] if meta.get("author") else [],
+        "publisher": meta.get("publisher", ""),
+        "language": meta.get("language", ""),
+        "description": meta.get("description", ""),
+        "cover_page": cover_index,
+    })
+    local_metadata.cover_page = cover_index
+    panel_set.book.update({
+        "title": local_metadata.display_title or local_metadata.title,
+        "author": local_metadata.author,
+        "publisher": local_metadata.publisher,
+        "language": local_metadata.language or "en",
+        "description": local_metadata.description,
+        "series": local_metadata.series,
+        "volume": local_metadata.volume,
+        "chapter": local_metadata.chapter,
+        "metadata": local_metadata.to_dict(),
+    })
+    cover_sidecar = extract_cover(archive, cover_index)
 
     final = _output_path(input_path, output)
     final.parent.mkdir(parents=True, exist_ok=True)
@@ -406,11 +509,11 @@ def export(
             pages,
             panel_set,
             staging,
-            title=meta["title"],
-            author=meta.get("author", ""),
-            publisher=meta.get("publisher", ""),
-            language=meta.get("language", "en"),
-            description=meta.get("description", ""),
+            title=local_metadata.display_title or local_metadata.title or meta["title"],
+            author=local_metadata.author,
+            publisher=local_metadata.publisher,
+            language=local_metadata.language or "en",
+            description=local_metadata.description,
             direction=panel_set.reading_direction,
             margin=geometry,
             keep_kpf=keep_kpf,
@@ -436,6 +539,13 @@ def export(
         result.size_bytes = final.stat().st_size
         result.page_count = len(pages)
         result.panel_count = panel_set.panel_count()
+        try:
+            _write_metadata_sidecars(
+                final, local_metadata, cover_sidecar, source_sha256=archive.sha256,
+                comicinfo_xml=archive.comicinfo_xml,
+            )
+        except Exception as exc:
+            warnings.append(f"metadata sidecar output failed: {exc}")
         result.warnings = [w for w in result.warnings if w]
         return ExportOutcome(
             result=result,

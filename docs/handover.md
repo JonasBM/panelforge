@@ -68,6 +68,21 @@ Date: 2026-12-03. Repository: `https://github.com/JonasBM/panelforge`.
   908 panels, 11 mandatory review pages (from 41), 0 omitted substantive text;
   the previous five-chapter regression remains 129/129 with 0 FP and IoU 0.972.
   See `docs/release-0.1.0-rc.4.md`. Not published or device-tested.
+- **Metadata preservation/export (2026-12-04, local only):** exact ComicInfo,
+  series/volume/chapter and raw XML preservation; volume-only filename parsing
+  never derives an author; optional Mangarr public API plus AniList/
+  MangaUpdates enrichment uses a persistent series cache; source-cover OPF and
+  metadata sidecars are published with each KFX. Calibre import is an external
+  `calibredb` handoff; CWA remains separate and its DB is never accessed.
+  FMA Vol.06 pilot used cached panels (190 pages/908 panels), enriched author
+  and exact page-1 JPEG cover; no deployment/release/device test.
+- **Calibre integration pilot prepared (2026-12-04, local only):** an isolated
+  package at `~/panelforge-test/calibre-pilot/` contains the pilot KFX/OPF/
+  cover/metadata, checksum manifest, idempotent importer, validation runner and
+  synthetic Vol.07/Ch.001.5 collision fixtures. It has been exercised only
+  against a fake `calibredb`; the real Calibre 9.1.0 run in CWA is pending.
+  Direct uncoordinated `calibredb` writes to a live CWA library are explicitly
+  not assumed safe. See `docs/calibre-cwa.md`.
 - **Visual panel editor (2026-12-03, local only):** the Review WebUI now has a
   real canvas editor and API. It supports per-page detector candidate
   switching, activation/zoom rectangle editing, add/move/resize/delete/split/
@@ -124,7 +139,7 @@ Date: 2026-12-03. Repository: `https://github.com/JonasBM/panelforge`.
 | Review-gated publication | Implemented | default require/warn/full-page policies |
 | Lossless PNG / JPEG pass-through | Implemented, verified in KFX | all 98 source pages present byte-for-byte |
 | Manual panel editor UI | Not implemented | overrides JSON pipeline supported |
-| Chapter aggregation / Calibre ingest | Not implemented | later milestones |
+| Chapter aggregation / automatic CWA ingest | Not implemented | later milestones; explicit Calibre OPF/KFX handoff is implemented |
 
 ## 3. Phase 1 device validation (user-reported)
 

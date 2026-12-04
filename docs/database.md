@@ -41,7 +41,10 @@ active jobs for one source/profile. `db.enqueue` returns the existing job
 instead of creating a duplicate.
 
 Book states also include `discovered`, `outdated` and `source_missing`.
-Migration v2 adds `book_settings(review_policy)` and
+Migration v3 adds `book_metadata` (exact series/volume/chapter, authors,
+publisher, description, provenance, external IDs), `series_links` and the
+persistent metadata cache is `/config/metadata-cache.db`. Migration v2 adds
+`book_settings(review_policy)` and
 `series_settings(library_id, series, review_policy, alias_of)`. Review policy
 precedence is book override → series policy → global setting. Series aliases
 update `books.series` for existing rows; future scans resolve them through the

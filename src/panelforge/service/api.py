@@ -712,6 +712,34 @@ def create_app(
         db.set_series_alias(library_id, alias, canonical)
         return {"library_id": library_id, "alias": alias, "canonical": canonical}
 
+    @app.get("/api/books/{book_id}/metadata", dependencies=[Depends(_require_read)])
+    def api_book_metadata(book_id: int) -> dict[str, Any]:
+        book = book_or_404(book_id)
+        data = db.get_book_metadata(book_id) or {}
+        meta_dir = None
+        if book.get("metadata_relpath"):
+            try:
+                meta_dir = safe_join(ctx.settings.metadata_dir, book["metadata_relpath"])
+            except ValueError:
+                meta_dir = None
+        data["artifacts"] = {
+            "metadata_json": bool(meta_dir and (meta_dir / "metadata.json").is_file()),
+            "comicinfo": bool(meta_dir and (meta_dir / "ComicInfo.xml").is_file()),
+            "opf": bool(book.get("output_relpath") and safe_join(
+                ctx.settings.output_dir, str(Path(book["output_relpath"]).with_suffix(".opf"))
+            ).is_file()),
+            "cover": bool(book.get("output_relpath") and any(
+                safe_join(
+                    ctx.settings.output_dir,
+                    str(Path(book["output_relpath"]).with_name(
+                        Path(book["output_relpath"]).stem + f".cover.{ext}"
+                    )),
+                ).is_file()
+                for ext in ("jpg", "jpeg", "png", "gif")
+            )),
+        }
+        return data
+
     @app.get("/api/books/{book_id}/panels", dependencies=[Depends(_require_read)])
     def api_panels(book_id: int) -> JSONResponse:
         book = book_or_404(book_id)
@@ -737,13 +765,18 @@ def create_app(
         allowed = (
             "panels.json", "report.json", "manifest.json", "overrides.json",
             "candidates.json", "diagnostics.json", "validation.json",
-            "conversion-report.json",
+            "conversion-report.json", "metadata.json", "ComicInfo.xml",
         )
         with zipfile.ZipFile(tmp, "w") as zf:
             for name in allowed:
                 path = meta_dir / name
                 if path.is_file():
                     zf.write(path, f"metadata/{name}")
+            sidecar_dir = meta_dir / "sidecars"
+            if sidecar_dir.is_dir():
+                for path in sorted(sidecar_dir.iterdir()):
+                    if path.is_file():
+                        zf.write(path, f"sidecars/{path.name}")
             preview_dir = meta_dir / "previews"
             if preview_dir.is_dir():
                 for path in sorted(preview_dir.glob("preview-*")):
@@ -981,7 +1014,7 @@ def create_app(
         for key in ("scan_interval_seconds", "min_file_age_seconds", "stability_seconds",
                     "max_attempts", "work_retention_hours", "preview_max_width",
                     "automation_enabled", "review_policy", "framing", "log_level", "detector",
-                    "model_dir", "inference_backend", "inference_device",
+                    "model_dir", "inference_backend", "inference_device", "metadata",
                     "allow_software_vulkan", "inference_fallback_cpu"):
             if key in payload:
                 updated[key] = payload[key]
@@ -1096,6 +1129,7 @@ def create_app(
             request, "book.html", "library", book=book, manifest=manifest,
             panel_data=panels, active_job=job, events=db.events(limit=30, book_id=book_id),
             framing_status=_framing_status(ctx.settings, book),
+            book_metadata=db.get_book_metadata(book_id),
             book_review_policy=db.get_book_review_policy(book_id),
             effective_review_policy=db.effective_review_policy(
                 book, ctx.settings.review_policy
@@ -1263,6 +1297,16 @@ def create_app(
         framing = str(form.get("framing", ""))
         if framing in {"adaptive", "legacy"}:
             updated["framing"] = framing
+        metadata_data = dict(updated.get("metadata") or {})
+        metadata_data.update({
+            "enabled": str(form.get("metadata_enabled", "")) == "on",
+            "mangarr_url": str(form.get("mangarr_url", "")).strip(),
+            "allow_anilist": str(form.get("allow_anilist", "")) == "on",
+            "allow_mangaupdates": str(form.get("allow_mangaupdates", "")) == "on",
+            "auto_confirm_exact": str(form.get("auto_confirm_exact", "")) == "on",
+        })
+        metadata_data.pop("api_key_configured", None)
+        updated["metadata"] = metadata_data
         try:
             updated["scan_interval_seconds"] = int(form.get("scan_interval_seconds", 900))
         except ValueError:

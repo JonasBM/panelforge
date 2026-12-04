@@ -67,7 +67,24 @@ page per panel.
   908 panels, 11 mandatory review pages (from 41), 0 omitted substantive text.
   Previous five-chapter annotations preserved at 129/129, 0 FP, IoU 0.972. See
   `docs/release-0.1.0-rc.4.md`.
-- **Visual panel editor (2026-12-03, local only):** the Review WebUI has a
+- **Metadata preservation/export (2026-12-04, local only):** raw ComicInfo and
+  exact series/volume/chapter are preserved; filename parsing fixes
+  volume-only names and never produces an author. Optional Mangarr public API
+  matching plus AniList/MangaUpdates enrichment use a persistent series cache.
+  Each published KFX gains a source-cover OPF/metadata sidecar and manifest v2
+  hashes. Calibre import is an external `calibredb add --empty` →
+  `set_metadata OPF` → `add_format KFX` handoff; CWA remains separate and its
+  database is never accessed. FMA Vol.06 pilot: 190 pages/908 panels, actual
+  page-1 JPEG cover, author enriched, OPF/KFX valid. See `docs/metadata.md`,
+  `docs/metadata-export.md`, `docs/calibre-cwa.md`.
+- **Calibre integration pilot prepared (2026-12-04, local only):** an isolated
+  package at `~/panelforge-test/calibre-pilot/` includes the pilot KFX/OPF/
+  cover/metadata, checksum manifest, idempotent importer, validation runner and
+  synthetic Vol.07/Ch.001.5 collision fixtures. It is exercised only against a
+  fake `calibredb`; the real Calibre 9.1.0 run inside CWA is pending. CWA
+  ingest auto-converts and lacks OPF-sidecar input; uncoordinated `calibredb`
+  writes to a live CWA library are not assumed safe.
+- **Visual panel editor (2026-12-03, local only):** the Review WebUI now has a
   canvas editor with activation and zoom rectangles, per-page candidate
   switching, add/move/resize/delete/split/merge, order edits, undo/redo,
   page/book approval, reset and simulated Guided View preview. Corrections are

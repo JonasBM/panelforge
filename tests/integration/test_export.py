@@ -64,6 +64,26 @@ def test_rtl_export_has_rtl_document_direction(tmp_path, panel_spec):
 
 
 @pytest.mark.slow
+def test_manual_export_writes_opf_metadata_and_source_cover(tmp_path, archive, panel_spec):
+    from defusedxml import ElementTree as SafeET
+
+    out = tmp_path / "sidecars.kfx"
+    export(archive, out, panels_path=panel_spec)
+    opf = out.with_suffix(".opf")
+    cover = out.with_name(out.stem + ".cover.png")
+    metadata = out.with_name(out.stem + ".metadata.json")
+    assert opf.is_file() and cover.is_file() and metadata.is_file()
+    root = SafeET.fromstring(opf.read_bytes())
+    assert root.tag.endswith("package")
+    text = opf.read_text()
+    assert "Test Book" in text and "Test Author" in text
+    assert "cover-image" in text
+    with zipfile.ZipFile(archive) as zf:
+        assert cover.read_bytes() == zf.read("p00.png")
+    assert out.read_bytes()[:4] == b"CONT"
+
+
+@pytest.mark.slow
 def test_full_page_fallback_is_explicit(tmp_path, archive):
     out = tmp_path / "fallback.kfx"
     outcome = export(archive, out, detector_name="full-page")
