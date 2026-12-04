@@ -13,7 +13,7 @@
   <td><span class="state state-{{ b.job_state }}">{{ b.job_state }}</span></td>
   <td class="small">{{ b.review_reasons|join(', ') }}</td>
   <td>{{ b.preview_count }}</td>
-  <td><a class="button small" href="/books/{{ b.id }}/edit">Edit panels</a> <a class="button small" href="/books/{{ b.id }}">Open</a></td>
+  <td><a class="button small" href="/books/{{ b.id }}/edit">Edit panels</a> <a class="button small" href="/books/{{ b.id }}/gallery">Gallery</a> <a class="button small" href="/books/{{ b.id }}">Open</a></td>
 </tr>
 {% else %}<tr><td colspan="6" class="muted">Nothing needs review.</td></tr>{% endfor %}
 </tbody></table>

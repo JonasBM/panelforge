@@ -25,8 +25,10 @@ experiment and independent dialogue coverage.
 - Add an independent dialogue-coverage report over actual viewports. Tiny SFX
   and page-edge banners are classified separately. A framed dialogue panel is
   never rejected merely because a balloon fills it.
-- Suppress redundant viewport expansion when the same balloon is contained by
-  several thin panels; keep one expansion on the best-context panel.
+- Suppress redundant viewport expansion in legacy framing when the same balloon
+  is contained by several thin panels; keep one expansion on the best-context
+  panel. Adaptive framing (decision 0016) intentionally does not suppress a
+  crossing expansion, because doing so would exclude meaningful content.
 
 ## Evidence
 

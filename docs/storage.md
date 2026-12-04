@@ -114,9 +114,15 @@ cross-library collisions:
 }
 ```
 
+Each page's `review` object includes `severity` (`none`, `advisory` or
+`review`) in addition to the full reason list. Only `review` holds publication
+under the default policy.
+
 Detected panels may include an optional `viewport` rectangle larger than
-`source` so the zoom keeps border-crossing dialogue. Old panels without it
-remain valid (`viewport == source`).
+`source` so the zoom keeps border-crossing dialogue. Adaptive framing omits it
+when the source is already sufficient; old panels without it remain valid
+(`viewport == source`). The framing policy is stored in the detection report,
+so a re-export can rebuild viewports from cached sources without inference.
 
 Overrides are applied after detection and survive detector upgrades while the
 source checksum is unchanged: a detector change reuses the cached panels when an

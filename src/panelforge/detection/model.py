@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import time
+from collections.abc import Callable
 from typing import Any
 
 from PIL import Image
@@ -30,6 +31,7 @@ from .inference import (
 from .kumiko import _postprocess
 from .ordering import sort_reading_order
 from .refine import page_gray
+from .review import classify_review
 from .viewport import viewports_for_panels
 
 MODEL_DETECTOR_VERSION = "panelforge-model-v2"
@@ -94,21 +96,11 @@ class ModelDetector:
         direction: str,
         metadata: dict[str, str],
         margin: float = 0.03,
+        progress: Callable[[int, int, str], None] | None = None,
         **_,
     ) -> DetectorResult:
         if not pages or not isinstance(pages[0], PageImage):
             raise PanelDataError("ModelDetector requires decoded PageImage objects")
-        review_reasons = {
-            "text_page",
-            "model_no_panels",
-            "model_error",
-            "possible_missed_panels",
-            "merged",
-            "overlap",
-            "coverage",
-            "hole",
-            "removed_anomaly",
-        }
         page_infos: list[PageInfo] = []
         stats_pages: list[dict[str, Any]] = []
         warnings: list[str] = []
@@ -225,9 +217,17 @@ class ModelDetector:
                 panel.ensure_geometry(page.width, page.height, margin=margin)
                 info.panels.append(panel)
             bridged = sum(1 for result in viewport_results if result.expanded)
-            info.review_required = any(r in review_reasons for r in reasons)
             info.review_reasons = list(dict.fromkeys(reasons))
+            info.review_severity = classify_review(
+                info.review_reasons, has_panels=bool(info.panels)
+            )
+            info.review_required = info.review_severity == "review"
             page_infos.append(info)
+            if progress is not None:
+                progress(
+                    index + 1, len(pages),
+                    f"detecting page {index + 1}/{len(pages)}",
+                )
             stats_pages.append(
                 {
                     "page": index + 1,
@@ -235,6 +235,7 @@ class ModelDetector:
                     "raw_detections": raw_count,
                     "final_panels": len(info.panels),
                     "review": info.review_required,
+                    "severity": info.review_severity,
                     "reasons": info.review_reasons,
                     "spread": page.is_spread,
                     "bridged_viewports": bridged,

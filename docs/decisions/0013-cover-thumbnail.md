@@ -25,7 +25,9 @@ from flat metadata while `$490` retained an ASIN/content_id.
 - Keep `$424` and the original cover image reference.
 - For sources without a dedicated cover, page 1 is used for the cover and
   thumbnail and remains in the normal reading sequence.
-- Exporter identity: `panelforge-kfx-v2-cover`. Existing outputs with another
+- Exporter identity: `panelforge-kfx-v3-rc4` (cover structure remains v2; the
+  identity was advanced so RC4 framing outputs require a normal cached
+  re-export). Existing outputs with another
   exporter version are exposed as `exporter_outdated` and shown as
   **re-export required**.
 - Manual overrides/cached panel metadata remain valid; re-export uses the

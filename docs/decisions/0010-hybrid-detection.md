@@ -24,7 +24,10 @@ exporter is frozen and the conventional `kumiko` detector remains the default.
 - Replace blanket viewport expansion for the model/hybrid path with a
   content-aware viewport: source + 1.2% context, unioned with the full white
   balloon/caption component around associated text boxes, plus 0.4% padding.
-  Text crossing a gutter is associated with both panels.
+  Text crossing a gutter is associated with both panels. **Superseded for the
+  default by decision 0016 (2026-12-03):** adaptive framing is source-tight and
+  expands only crossed sides; the 1.2% form is now the explicit `legacy`
+  policy.
 - Preserve source page bytes: JPEG pass-through and lossless PNG resources in
   KFX.
 - Retain standalone `model` (YOLO only) and `kumiko` (CV) detectors for

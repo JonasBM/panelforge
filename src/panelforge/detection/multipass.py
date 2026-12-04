@@ -16,6 +16,7 @@ would add far more false candidates than real panels.
 from __future__ import annotations
 
 import io
+from collections.abc import Callable
 from typing import Any
 
 from PIL import Image
@@ -24,9 +25,10 @@ from ..models import Rect
 from .hybrid import HybridDetector
 from .inference import decode_proposals, preprocess
 from .refine import page_gray
+from .review import classify_review
 from .viewport import _balloon_box
 
-MULTIPASS_VERSION = "panelforge-multipass-v2"
+MULTIPASS_VERSION = "panelforge-multipass-v3-recovery"
 
 
 def _contains(outer: Rect, inner: Rect, tolerance: float = 0.005) -> bool:
@@ -167,9 +169,13 @@ class MultipassDetector(HybridDetector):
             ),
         }
 
-    def detect(self, pages, *, direction: str, metadata, margin: float = 0.03, **kwargs):
+    def detect(
+        self, pages, *, direction: str, metadata, margin: float = 0.03,
+        progress: Callable[[int, int, str], None] | None = None, **kwargs,
+    ):
         result = super().detect(
-            pages, direction=direction, metadata=metadata, margin=margin, **kwargs
+            pages, direction=direction, metadata=metadata, margin=margin,
+            progress=progress, **kwargs,
         )
         summaries = []
         for index, page in enumerate(pages):
@@ -195,7 +201,13 @@ class MultipassDetector(HybridDetector):
                 reason = "uncovered_dialogue"
                 if reason not in page_info.review_reasons:
                     page_info.review_reasons.append(reason)
-                page_info.review_required = True
+                page_info.review_severity = classify_review(
+                    page_info.review_reasons,
+                    has_panels=bool(page_info.panels),
+                )
+                page_info.review_required = page_info.review_severity == "review"
+                stats_page["review"] = page_info.review_required
+                stats_page["reasons"] = list(page_info.review_reasons)
             summaries.append(
                 {
                     "page": index + 1,
@@ -206,4 +218,9 @@ class MultipassDetector(HybridDetector):
             )
         result.stats["dialogue_coverage"] = summaries
         result.stats["detector_version"] = MULTIPASS_VERSION
+        result.pages_requiring_review = [
+            page.index + 1
+            for page in result.panel_set.pages
+            if page.review_required
+        ]
         return result

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Series policies — PanelForge{% endblock %}
+{% block content %}
+<p><a href="/settings">← Settings</a></p>
+<h1>Series policies and aliases</h1>
+<p class="muted">Per-series review policy applies to all books in the series unless a book has its own override. A book override is set on the book page. Aliases collapse variant series names into one canonical series; existing books are updated immediately and future scans resolve the alias.</p>
+
+<div class="panel">
+<h2>Series</h2>
+<table>
+<thead><tr><th>Library</th><th>Series</th><th>Books</th><th>Review</th><th>Policy</th><th>Set</th></tr></thead>
+<tbody>
+{% for row in series_rows %}
+<tr>
+  <td>{{ row.library_id }}</td>
+  <td>{{ row.series }}</td>
+  <td>{{ row.books }}</td>
+  <td>{{ row.review }}</td>
+  <td>{{ row.review_policy or 'inherit global' }}</td>
+  <td>
+    {% if writable %}
+    <form method="post" action="/ui/series/policy" style="display:inline">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="library_id" value="{{ row.library_id }}">
+      <input type="hidden" name="series" value="{{ row.series }}">
+      <select name="policy">
+        <option value="inherit" {{ 'selected' if not row.review_policy else '' }}>inherit global</option>
+        {% for pol in ['require','warn','full-page'] %}<option value="{{ pol }}" {{ 'selected' if row.review_policy == pol else '' }}>{{ pol }}</option>{% endfor %}
+      </select>
+      <button class="small">Set</button>
+    </form>
+    {% else %}<span class="muted">read-only</span>{% endif %}
+  </td>
+</tr>
+{% else %}<tr><td colspan="6" class="muted">No books discovered yet.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+
+<div class="panel">
+<h2>Add or change an alias</h2>
+{% if writable %}
+<form method="post" action="/ui/series/alias" class="filters">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <select name="library_id">
+    {% for lib in libraries %}<option value="{{ lib.id }}">{{ lib.id }} — {{ lib.path }}</option>{% endfor %}
+  </select>
+  <input name="alias" placeholder="alias series name" required>
+  <input name="canonical" placeholder="canonical series name (blank removes alias)">
+  <button>Save alias</button>
+</form>
+{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
+<table>
+<thead><tr><th>Library</th><th>Alias</th><th>Canonical</th></tr></thead>
+<tbody>
+{% for row in aliases %}<tr><td>{{ row.library_id }}</td><td>{{ row.alias }}</td><td>{{ row.canonical }}</td></tr>
+{% else %}<tr><td colspan="3" class="muted">No aliases configured.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

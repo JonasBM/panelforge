@@ -29,7 +29,7 @@ from .kdf import build_kpf
 
 log = logging.getLogger("panelforge.kfx")
 
-KFX_EXPORTER_VERSION = "panelforge-kfx-v2-cover"
+KFX_EXPORTER_VERSION = "panelforge-kfx-v3-rc4"
 
 BENIGN_KFXLIB_WARNINGS = (
     "Unknown KCB data",

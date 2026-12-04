@@ -79,3 +79,10 @@ input, select { border: 1px solid var(--line); border-radius: 6px; padding: 6px 
 .auth-panel { max-width: 540px; margin: 40px auto; }
 .flash.error { background:#fef2f2; border-color:#fecaca; color:#991b1b; }
 .topmeta form { margin:0; }
+
+/* Review gallery */
+.gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:14px; }
+.gallery-card { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--panel); }
+.gallery-card img { display:block; width:100%; height:auto; background:#fff; }
+.gallery-missing { min-height:220px; display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--bg); }
+.gallery-meta { padding:8px 10px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }

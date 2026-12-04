@@ -1,28 +1,23 @@
-# Browser-level editor tests
+# Browser tests
 
-These tests exercise the real WebUI in Chromium: panel drawing, move, resize,
-split, merge, delete, undo/redo, candidate switching, zoom-region editing,
-simulated Guided View preview, save, approval, persistence after reload, and
-coordinate mapping at two display sizes.
+Install once:
 
 ```bash
 cd tests/browser
 npm install
-# start a disposable PanelForge demo instance first (see docs/panel-editor.md)
-PANELFORGE_URL=http://127.0.0.1:8099 \
-PANELFORGE_USER=u PANELFORGE_PASSWORD='<local-token>' \
-PANELFORGE_SHOTS=/tmp/panelforge-editor-shots \
-npm test
+npx playwright install chromium
 ```
 
-The browser test intentionally modifies the demo book's overrides. Use a
-disposable `/config`, `/metadata`, `/output` and a copied sample; never point it
-at production libraries.
+Run against a local service (legacy token or session credentials as required):
 
-## Authentication browser test
+```bash
+PANELFORGE_URL=http://127.0.0.1:8099 \
+PANELFORGE_USER=u PANELFORGE_PASSWORD=demo \
+node rc4_check.mjs
+```
 
-The separate `auth_check.mjs` covers first-run setup, administrator login,
-password change, logout/login with the new password, session authentication and
-CSRF rejection. It requires a fresh `/config` with no administrator and no legacy
-token; read the one-time token from `/config/setup-token` and pass it as
-`PANELFORGE_SETUP_TOKEN`.
+The RC4 suite covers series policy and alias forms, per-book policy, gallery
+thumbnails/filtering and one-click audit ZIP download. The editor suite covers
+panel editing, candidates, zoom preview, save/re-export, approval and
+persistence. The auth suite starts from a fresh `/setup` token and verifies
+session/cookie/CSRF/password behavior.

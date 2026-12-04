@@ -51,5 +51,5 @@ The production exporter now:
 - adds a `$214` thumbnail resource generated from the selected cover page;
 - preserves `$424`, the cover page and every source image/page.
 
-The exporter identity is `panelforge-kfx-v2-cover`. Existing books with an
+The cover-test exporter identity was `panelforge-kfx-v2-cover`; RC4 advances the current identity to `panelforge-kfx-v3-rc4`. Existing books with an
 older exporter version are shown as **re-export required** in the UI/API.

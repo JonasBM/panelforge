@@ -45,6 +45,11 @@ FastAPI's generated OpenAPI docs are at `/docs` and `/openapi.json`.
 | POST | `/api/queue/clear` | remove finished jobs (history events remain) |
 | POST | `/api/queue/pause?paused=true|false` | pause/resume worker |
 | POST | `/api/jobs/{id}/cancel` | cancel a job |
+| POST | `/api/books/reexport` | confirmed bulk re-export; JSON `{"confirm": true}`; uses valid cached detection, does not force redetection |
+| PUT | `/api/books/{id}/review-policy` | set per-book `inherit`, `require`, `warn` or `full-page` |
+| PUT | `/api/series/review-policy` | set per-series review policy (`library_id`, `series`, `policy`) |
+| PUT | `/api/series/alias` | set/remove a series alias (`library_id`, `alias`, `canonical`) |
+| GET | `/api/books/{id}/audit` | one-click audit ZIP (metadata, previews, KFX; no source CBZ) |
 | POST | `/api/jobs/{id}/retry` | retry failed/cancelled/interrupted |
 | POST | `/api/jobs/{id}/priority?priority=N` | set queue priority |
 | GET | `/api/history` | events and jobs |
@@ -58,6 +63,8 @@ Example:
 ```bash
 curl -u u:TOKEN -X POST http://host:8080/api/books/12/convert
 curl -u u:TOKEN http://host:8080/api/books/12/download -o book.kfx
+curl -u u:TOKEN -H 'Content-Type: application/json' \
+  -d '{"confirm": true}' http://host:8080/api/books/reexport
 ```
 
 ZIP downloads are written to a temporary file under `/work/downloads` and

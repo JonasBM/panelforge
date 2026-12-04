@@ -81,13 +81,17 @@ class KfxReport:
     canonical_format: tuple[int, int] | None = None
     sections: int = 0
     resources: int = 0
+    # Optional parsed geometry: one entry per page, each a list of panel rows
+    # with source/visible/window/image Rect objects. Not included by default so
+    # normal validation reports stay small.
+    geometry: list[list[dict[str, Any]]] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
         return not self.errors
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "path": str(self.path),
             "ok": self.ok,
             "pages": self.pages,
@@ -100,6 +104,22 @@ class KfxReport:
             "errors": self.errors,
             "warnings": self.warnings,
         }
+        if self.geometry:
+            data["geometry"] = [
+                [
+                    {
+                        "ordinal": panel["ordinal"],
+                        "source": panel["source"].to_dict(),
+                        "visible": panel["visible"].to_dict(),
+                        "window": panel["window"].to_dict(),
+                        "image": panel["image"].to_dict(),
+                        "resource": panel["resource"],
+                    }
+                    for panel in page
+                ]
+                for page in self.geometry
+            ]
+        return data
 
     def raise_for_errors(self) -> None:
         if self.errors:
@@ -252,7 +272,12 @@ def _load(path: Path, messages: list[str]):
         set_logger(None)
 
 
-def validate_kfx(path: Path | str, expected: PanelSet | None = None) -> KfxReport:
+def validate_kfx(
+    path: Path | str,
+    expected: PanelSet | None = None,
+    *,
+    include_geometry: bool = False,
+) -> KfxReport:
     path = Path(path).expanduser().resolve()
     report = KfxReport(path=path)
     if not path.is_file():
@@ -409,6 +434,8 @@ def validate_kfx(path: Path | str, expected: PanelSet | None = None) -> KfxRepor
         report.panels += len(panels)
 
     report.pages = len(parsed_pages)
+    if include_geometry:
+        report.geometry = parsed_pages
     if expected is not None:
         _compare(report, parsed_pages, expected)
     return report

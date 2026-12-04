@@ -294,6 +294,7 @@ class PageInfo:
     panels: list[Panel] = field(default_factory=list)
     review_required: bool = False
     review_reasons: list[str] = field(default_factory=list)
+    review_severity: str = "none"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -306,6 +307,7 @@ class PageInfo:
             "panels": [p.to_dict() for p in sorted(self.panels, key=lambda p: p.ordinal)],
             "review": {
                 "required": self.review_required,
+                "severity": self.review_severity,
                 "reasons": list(self.review_reasons),
             },
         }
@@ -461,6 +463,7 @@ class PanelSet:
                 is_spread=bool(raw.get("is_spread", False)),
                 review_required=bool(review.get("required", False)),
                 review_reasons=[str(x) for x in review.get("reasons", [])],
+                review_severity=str(review.get("severity", "none")),
             )
             for prow in raw.get("panels", []) or []:
                 page.panels.append(_panel_from_dict(prow, page.index))

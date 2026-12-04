@@ -41,6 +41,29 @@ Date: 2026-12-03. Repository: `https://github.com/JonasBM/panelforge`.
   hashes/revision in detection metadata, doctor/System reporting, Lavapipe
   detection and safe CPU fallback. Local NVIDIA measurements are not the
   target AMD iGPU; the Unraid Radeon 610M benchmark is pending.
+- **Adaptive content-first framing (2026-12-03, local only):** automatic
+  viewports now default to source-tight framing, expanding asymmetrically only
+  where cached dialogue/caption geometry crosses the source boundary. A
+  conservative ownership pass suppresses a non-owner expansion only when the
+  complete dialogue is contained by the owner and no meaningful glyph fragment
+  is clipped. The window uses zero uniform margin (full width for wide panels);
+  legacy 1.2%/3% context is selectable. Re-framing a cached book never reruns
+  detection and manual viewport overrides are preserved. Local evaluation:
+  584 panels, mean viewport/source area 1.070, 815/815 meaningful text boxes
+  covered, 334 expanded panels, 500 full-width windows (legacy 1.163, 814/815,
+  0). Not device-tested.
+- **Production usability (2026-12-03, local only):** Settings can queue a
+  confirmed bulk cached re-export for converted/needs-review books without
+  redetection; the book page/API reports the framing policy used by the last
+  export and flags a mismatch with the current setting.
+  `scripts/audit_framing_visual.py` exports adaptive/legacy KFX from cached
+  detection and records per-panel reasons plus a final-KFX geometry audit.
+- **RC4 production usability (2026-12-03, local only):** review severity
+  classification, per-book/per-series policies, series aliases, filtered page
+  gallery, live page progress and one-click audit ZIP. FMA Vol. 06 evaluates at
+  908 panels, 11 mandatory review pages (from 41), 0 omitted substantive text;
+  the previous five-chapter regression remains 129/129 with 0 FP and IoU 0.972.
+  See `docs/release-0.1.0-rc.4.md`. Not published or device-tested.
 - **Visual panel editor (2026-12-03, local only):** the Review WebUI now has a
   real canvas editor and API. It supports per-page detector candidate
   switching, activation/zoom rectangle editing, add/move/resize/delete/split/

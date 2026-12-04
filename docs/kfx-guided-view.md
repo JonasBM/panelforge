@@ -244,7 +244,7 @@ cover page. `$424` still points at the original cover image resource. Existing
 `$214` handling in kfxlib refreshes the embedded thumbnail. Sources without a
 dedicated cover use page 1 while keeping it in the normal reading sequence.
 
-The exporter identity is `panelforge-kfx-v2-cover`; old manifests are shown as
+The exporter identity is `panelforge-kfx-v3-rc4`; old manifests are shown as
 `exporter_outdated` and can be fixed with a normal re-export from cached panels
 (no redetection). Physical test: PDOC thumbnail and Guided View passed on
 Kindle Paperwhite Signature Edition 12th generation, firmware 5.20.2.0.1.

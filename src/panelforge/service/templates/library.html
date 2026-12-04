@@ -43,7 +43,7 @@
   <td>{{ b.chapter or '' }}</td>
   <td>{{ b.direction }}</td>
   <td><span class="state state-{{ b.job_state }}">{{ b.job_state }}</span></td>
-  <td>{% if b.review_required %}<span class="badge warn">{{ b.review_reasons|join(', ') }}</span>{% endif %}</td>
+  <td>{% if b.review_required %}<span class="badge warn">review</span>{% elif b.review_reasons %}<span class="badge">advisory</span>{% endif %} <span class="small">{{ b.review_reasons|join(', ') }}</span></td>
   <td>{% if b.output_exists %}<a href="/api/books/{{ b.id }}/download">KFX</a>{% else %}<span class="muted">—</span>{% endif %}</td>
   <td>
     {% if writable %}

@@ -139,6 +139,11 @@ Viewport evaluation on the two annotated pages with required crossing content:
 - one viewport over 2× (the p12 thin-panel/balloon case above);
 - all 590 panels, mean area ratio 1.215, max 3.306, 3 panels over 2×.
 
+These archived numbers use the legacy uniform-context viewport. The adaptive
+default introduced on 2026-12-03 re-frames the same cached report to a mean
+viewport/source area ratio of 1.098 with all 815 meaningful text boxes covered;
+see [adaptive-framing.md](adaptive-framing.md).
+
 ## 6. Outputs and resource use
 
 `~/panelforge-test/results-multipass/` — 98 pages, **590 panels**, all five KFX

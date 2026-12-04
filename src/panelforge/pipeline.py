@@ -11,6 +11,13 @@ from typing import Any
 
 from .cbz import BookArchive, open_archive, resolve_direction
 from .detection import FullPageDetector, ManualDetector
+from .detection.framing import (
+    DEFAULT_TARGET_ASPECT,
+    frame_panel_set,
+    geometry_margin,
+    validate_policy,
+)
+from .detection.review import reconcile_after_framing
 from .errors import InputError, PanelDataError, ValidationFailure
 from .exporters import KfxExportResult, export_kfx
 from .imaging import PageImage, inspect_pages, load_pages, pages_to_descriptors
@@ -179,6 +186,7 @@ def detect_panels(
     direction: str | None = None,
     detector_name: str = "manual",
     margin: float = 0.03,
+    framing: str = "adaptive",
     title: str | None = None,
     author: str | None = None,
     publisher: str | None = None,
@@ -197,6 +205,9 @@ def detect_panels(
     direction_value, _ = _direction(archive, direction)
     meta = _metadata(archive, title=title, author=author, publisher=publisher,
                      language=language, description=description)
+    automatic = (detector_name or "").strip().lower() in AUTOMATIC_DETECTORS
+    framing_policy = validate_policy(framing)
+    geometry = geometry_margin(framing_policy, margin) if automatic else margin
     detector = _detector(
         detector_name,
         panels_path,
@@ -210,10 +221,22 @@ def detect_panels(
         model_iou=model_iou,
     )
     pages: list[PageImage] | None = None
-    if (detector_name or "").strip().lower() in AUTOMATIC_DETECTORS:
+    if automatic:
         pages = load_pages(archive)
         descriptors = pages_to_descriptors(pages)
-        detected = detector.detect(pages, direction=direction_value, metadata=meta, margin=margin)
+        detected = detector.detect(
+            pages, direction=direction_value, metadata=meta, margin=geometry
+        )
+        framing_report = frame_panel_set(
+            detected.panel_set,
+            pages=pages,
+            report={"stats": detected.stats},
+            policy=framing_policy,
+            target_aspect=DEFAULT_TARGET_ASPECT,
+            legacy_margin=margin,
+        )
+        detected.stats["framing"] = framing_report
+        reconcile_after_framing(detected.panel_set, framing_report)
     else:
         descriptors = inspect_pages(archive)
         detected = detector.detect(descriptors, direction=direction_value, metadata=meta, margin=margin)
@@ -223,13 +246,19 @@ def detect_panels(
         "size": archive.size,
         "page_count": len(descriptors),
     }
-    detected.panel_set.reconcile(descriptors, direction=direction_value, margin=margin)
+    detected.panel_set.reconcile(descriptors, direction=direction_value, margin=geometry)
+    review_pages = [
+        page.index + 1
+        for page in detected.panel_set.pages
+        if page.review_required
+    ]
+    detected.stats["review_pages"] = review_pages
     return DetectionOutcome(
         panel_set=detected.panel_set,
         metadata=meta,
         warnings=list(detected.warnings),
         stats=dict(detected.stats),
-        pages_requiring_review=list(detected.pages_requiring_review),
+        pages_requiring_review=review_pages,
         pages=pages,
     )
 
@@ -241,6 +270,7 @@ def build_panel_set(
     direction: str | None = None,
     detector_name: str = "manual",
     margin: float = 0.03,
+    framing: str = "adaptive",
     title: str | None = None,
     author: str | None = None,
     publisher: str | None = None,
@@ -261,6 +291,7 @@ def build_panel_set(
         direction=direction,
         detector_name=detector_name,
         margin=margin,
+        framing=framing,
         title=title,
         author=author,
         publisher=publisher,
@@ -305,6 +336,7 @@ def export(
     direction: str | None = None,
     detector_name: str = "manual",
     margin: float = 0.03,
+    framing: str = "adaptive",
     title: str | None = None,
     author: str | None = None,
     publisher: str | None = None,
@@ -324,12 +356,16 @@ def export(
     model_iou: float | None = None,
 ) -> ExportOutcome:
     input_path = Path(path).expanduser().resolve()
+    automatic = (detector_name or "").strip().lower() in AUTOMATIC_DETECTORS
+    framing_policy = validate_policy(framing)
+    geometry = geometry_margin(framing_policy, margin) if automatic else margin
     detection = detect_panels(
         input_path,
         panels_path=panels_path,
         direction=direction,
         detector_name=detector_name,
         margin=margin,
+        framing=framing_policy,
         title=title,
         author=author,
         publisher=publisher,
@@ -356,7 +392,9 @@ def export(
             )
         cover_index = cover_page - 1
     descriptors = pages_to_descriptors(pages)
-    panel_set.reconcile(descriptors, direction=panel_set.reading_direction, margin=margin)
+    panel_set.reconcile(
+        descriptors, direction=panel_set.reading_direction, margin=geometry
+    )
     if panel_set.book.get("source", {}).get("sha256") != archive.sha256:
         raise PanelDataError("source archive changed while reading it")
 
@@ -374,7 +412,7 @@ def export(
             language=meta.get("language", "en"),
             description=meta.get("description", ""),
             direction=panel_set.reading_direction,
-            margin=margin,
+            margin=geometry,
             keep_kpf=keep_kpf,
             declare_spread=declare_spread,
             cover_page=cover_index,
@@ -442,6 +480,7 @@ def batch(
     direction: str | None = None,
     detector_name: str = "manual",
     margin: float = 0.03,
+    framing: str = "adaptive",
     title: str | None = None,
     author: str | None = None,
     publisher: str | None = None,
@@ -495,6 +534,7 @@ def batch(
                 direction=direction,
                 detector_name=detector_name,
                 margin=margin,
+                framing=framing,
                 title=title,
                 author=author,
                 publisher=publisher,

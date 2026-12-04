@@ -34,7 +34,8 @@ an automation policy. Default is discovery only.
   `PANELFORGE_DETECTOR`, `PANELFORGE_INFERENCE_BACKEND`,
   `PANELFORGE_INFERENCE_DEVICE`, `PANELFORGE_ALLOW_SOFTWARE_VULKAN`,
   `PANELFORGE_INFERENCE_FALLBACK_CPU`, `PANELFORGE_MODEL_DIR`,
-  `PANELFORGE_REVIEW_POLICY` (`require` default, `warn`, `full-page`).
+  `PANELFORGE_REVIEW_POLICY` (`require` default, `warn`, `full-page`),
+  `PANELFORGE_FRAMING` (`adaptive` default, `legacy`).
 - Persistent settings: `/config/settings.json` (0600). It contains libraries,
   automation, scan interval, retention, session duration and profile. Legacy
   `PANELFORGE_AUTH_TOKEN` remains environment-only and is never persisted.
@@ -170,14 +171,40 @@ CPU affinity.
   size/mtime/checksum.
 - Detector implementation/model changes invalidate cached automatic panels even
   when the book has manual overrides. The overrides are preserved and re-applied
-  after fresh detection; use **Redetect** to force this per book.
+  after fresh detection; use **Redetect** to force this per book. RC4 bumps the
+  hybrid/multipass identities to `v3-recovery`.
+- Database migration v2 is additive (`book_settings`, `series_settings`); it
+  stores per-book/per-series review policies and series aliases. Back up
+  `/config/panelforge.db` before upgrading.
 - Exporter upgrades regenerate KFX from cached panels without redetection. The
-  current exporter identity is `panelforge-kfx-v2-cover`; books with an older
+  current exporter identity is `panelforge-kfx-v3-rc4`; books with an older
   exporter version are marked **re-export required** and can be fixed with a
   normal Convert. Cover metadata is regenerated from the existing cover page;
   source page bytes are unchanged.
 - Existing `panels.json` files without a `viewport` remain valid; the viewport
   defaults to `source`.
+- `framing=adaptive` is the default. Changing it to `legacy` (or back) does not
+  invalidate cached detection: a normal Convert rebuilds automatic viewports
+  from cached sources and text boxes. Manual viewport overrides are preserved.
+  See [adaptive-framing.md](adaptive-framing.md).
+
+## 8a. RC4 review and audit usability
+
+- Review severity is `review`, `advisory` or `none`. Only `review` pages hold
+  publication under `require`; advisory reasons remain visible. Zero-panel
+  pages are full-page views and are not mandatory review solely for text
+  coverage.
+- Per-book policy: book page or `PUT /api/books/{id}/review-policy`.
+  Per-series policy: **Settings → Series policies and aliases** or
+  `PUT /api/series/review-policy`. Precedence: book → series → global.
+- Series aliases collapse variant names and update existing books; future scans
+  resolve aliases automatically.
+- Book page → **Page gallery** shows preview thumbnails with severity/reason
+  filters and editor links.
+- Book page → **Download audit archive** streams metadata, previews and the KFX
+  without exposing or copying the source CBZ.
+- The queue shows the current page message and refreshes while a job is active;
+  detection progress is persisted per page.
 
 ## 8b. Visual editor and corrections
 
@@ -192,6 +219,14 @@ CPU affinity.
 - `review_policy=require` publishes metadata/previews but withholds the KFX
   until the page/book is approved. `warn` publishes with warnings;
   `full-page` converts unresolved pages to intentional full-page views.
+- `framing=adaptive` is selected in Settings → Guided View framing. It applies
+  on the next Convert/re-export using cached detection; no redetection is
+  needed. **Settings → Apply framing to existing books** queues a confirmed
+  bulk cached re-export for converted/needs-review books; the book page shows
+  the last recorded policy and a mismatch warning.
+- RC4 exporter identity is `panelforge-kfx-v3-rc4`; rc.3 outputs are marked
+  **re-export required**. Hybrid/multipass v2 detection caches are rejected by
+  the v3 identities and are rebuilt on the next Convert.
 - Preview is simulated viewport geometry, not Kindle rendering.
 
 See [panel-editor.md](panel-editor.md).

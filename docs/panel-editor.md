@@ -9,7 +9,10 @@ The editor is the primary action in the existing **Review** section:
 
 - `/review` lists books with review flags and links **Edit panels**;
 - `/books/{id}/edit?page=N` opens the editor;
-- `/books/{id}` also links the editor and per-page edit links.
+- `/books/{id}` also links the editor, the filtered **Page gallery**, and the
+  one-click audit archive;
+- `/books/{id}/gallery` shows preview thumbnails filtered by severity and review
+  reason.
 
 The page image is served from the source archive by the service; filesystem
 paths are never exposed to the browser.
@@ -104,7 +107,10 @@ score.
 
 ## 6. Review and publication policy
 
-Settings add `review_policy` (environment `PANELFORGE_REVIEW_POLICY`):
+Settings add `review_policy` (environment `PANELFORGE_REVIEW_POLICY`).
+Per-book and per-series overrides take precedence over the global setting:
+book → series → global. Only pages classified `review` are mandatory; internal
+refinement diagnostics are `advisory`.
 
 - `require` — **default**. If any page still requires review, metadata,
   previews and diagnostics are published so the editor can load the book, but

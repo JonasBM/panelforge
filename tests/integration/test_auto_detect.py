@@ -7,8 +7,11 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
+from panelforge.cbz import open_archive
 from panelforge.cli import main
+from panelforge.detection.kumiko import KumikoDetector
 from panelforge.errors import EXIT_OK
+from panelforge.imaging import load_pages
 from panelforge.pipeline import detect_panels, export
 
 
@@ -76,6 +79,43 @@ def test_auto_detect_and_export(tmp_path):
     assert exported.result.panel_count == 3
     assert exported.report is not None and exported.report.ok
     assert out.is_file()
+
+
+@pytest.mark.slow
+def test_detector_reports_page_level_progress(tmp_path):
+    cbz = _archive(tmp_path)
+    pages = load_pages(open_archive(cbz))
+    events = []
+    KumikoDetector().detect(
+        pages, direction="ltr", metadata={"title": "progress"},
+        progress=lambda index, total, message: events.append(
+            (index, total, message)
+        ),
+    )
+    assert [event[0] for event in events] == [1, 2, 3]
+    assert all(event[1] == 3 for event in events)
+    assert "detecting page 2/3" in events[1][2]
+
+
+@pytest.mark.slow
+def test_adaptive_framing_is_source_tight_and_legacy_keeps_context(tmp_path):
+    cbz = _archive(tmp_path)
+    adaptive = detect_panels(
+        cbz, detector_name="kumiko", direction="ltr", framing="adaptive"
+    )
+    page = adaptive.panel_set.pages[1]
+    assert page.panels
+    assert all(panel.viewport in {None, panel.source} for panel in page.panels)
+    assert adaptive.stats["framing"]["policy"] == "adaptive"
+    assert adaptive.stats["framing"]["window_margin"] == 0.0
+
+    legacy = detect_panels(
+        cbz, detector_name="kumiko", direction="ltr", framing="legacy"
+    )
+    legacy_page = legacy.panel_set.pages[1]
+    assert legacy_page.panels
+    assert all(panel.viewport is not None for panel in legacy_page.panels)
+    assert legacy.stats["framing"]["policy"] == "legacy"
 
 
 @pytest.mark.slow

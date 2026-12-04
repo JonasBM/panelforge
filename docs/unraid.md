@@ -36,6 +36,7 @@ Template defaults:
 | Detector | `PANELFORGE_DETECTOR=multipass` (recommended), `kumiko`, `model`, `hybrid` |
 | Secure cookies | `PANELFORGE_SECURE_COOKIES=true` behind HTTPS |
 | Review policy | `PANELFORGE_REVIEW_POLICY=require` (default), `warn`, or `full-page` |
+| Guided View framing | `PANELFORGE_FRAMING=adaptive` (default, source-tight content-first) or `legacy` |
 | Inference backend | `PANELFORGE_INFERENCE_BACKEND=onnx-cpu` (default), `ncnn-cpu`, `ncnn-vulkan`, `auto` |
 | Software Vulkan | `PANELFORGE_ALLOW_SOFTWARE_VULKAN=false` by default |
 | CPU/memory | `--cpus=2 --memory=4g` (ExtraParams) |

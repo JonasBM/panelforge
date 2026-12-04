@@ -47,6 +47,8 @@ are deliberately absent; the interfaces leave room for them.
 | `panelforge.detection.model` | Opt-in specialist model detector with model/backend/device metadata. |
 | `panelforge.detection.hybrid` | YOLO26 primary + targeted CV corrections, decision diagnostics and content-aware viewports. |
 | `panelforge.detection.multipass` | Conservative boundary evidence, framed blank panels, dialogue coverage and targeted second-pass diagnostics. |
+| `panelforge.detection.framing` | Post-detection adaptive/legacy viewport policy, cached text-box extraction, window/image recomputation and coverage/utilization diagnostics. Never runs inference. |
+| `panelforge.detection.review` | Blocking/advisory/none review severity; zero-panel full-page classification; post-framing content-completeness reconciliation. |
 | `panelforge.service.editor` | Per-page candidate store, editor payload, validated overrides, approval and page-image access. |
 | `panelforge.benchmark` | ONNX/NCNN CPU/Vulkan benchmark and parity report. |
 | `panelforge.detection.ordering` | RTL recursive X-Y-cut order; LTR row order. |
@@ -105,8 +107,10 @@ Pannello's output, and not KFX fragments.
 ```
 
 Coordinates are top-left origin, fractions of the page image. `source` is the
-tap region; `viewport` (optional) is the slightly expanded zoom region,
-`window` and `image` are defined in [kfx-guided-view.md](kfx-guided-view.md).
+tap region; `viewport` (optional) is the content-required zoom region (adaptive
+framing keeps it equal to `source` unless a balloon/caption crosses the
+boundary), and `window`/`image` are defined in
+[kfx-guided-view.md](kfx-guided-view.md).
 The schema is versioned; unknown versions are rejected rather than guessed.
 
 Panel IDs are unique within a set. Ordinals are unique per page and must be

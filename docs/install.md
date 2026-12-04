@@ -76,9 +76,21 @@ localhost. Do not expose the container directly to the public internet.
 
 - Default detector: Multipass.
 - Default inference: ONNX CPU.
+- Default framing: adaptive content-first (`adaptive`). Legacy uniform 1.2%
+  framing is selectable under **Settings → Guided View framing**; changing it
+  and re-exporting reuses cached detection and preserves manual viewport
+  overrides. **Settings → Apply framing to existing books** queues a confirmed
+  cached re-export for converted books. See
+  [adaptive-framing.md](adaptive-framing.md).
 - Default automation: manual; discovery does not convert books.
 - Default review policy: `require`; a book with unresolved pages gets metadata,
-  previews and diagnostics, but no KFX until pages are approved.
+  previews and diagnostics, but no KFX until pages are approved. Only
+  `review`-severity pages are mandatory; internal refinement flags are
+  `advisory`. Per-book and per-series policies can override the global setting.
+- The book page offers a severity-filtered page gallery, a one-click audit ZIP
+  (metadata, previews and KFX, never the source CBZ) and a per-book policy
+  selector. Settings → Series policies and aliases manages series-wide policy
+  and canonical names.
 - Open **Review → Edit panels**, inspect the flagged pages, and approve the page
   or whole book. Then **Save & re-export**; cached panels and manual corrections
   are reused without rerunning detection.

@@ -21,7 +21,7 @@
   <td>{{ j.id }}</td>
   <td><a href="/books/{{ j.book_id }}">{{ j.title or j.relative_path }}</a></td>
   <td><span class="state state-{{ j.state }}">{{ j.state }}</span></td>
-  <td>{{ j.stage or '' }}</td>
+  <td>{{ j.stage or '' }}{% if j.message %}<div class="muted small">{{ j.message }}</div>{% endif %}</td>
   <td>{{ (j.progress * 100)|round(0) }}%</td>
   <td>{{ j.attempts }}/{{ j.max_attempts }}</td>
   <td class="small">{{ j.error or '' }}</td>
@@ -43,4 +43,5 @@
 </tr>
 {% else %}<tr><td colspan="8" class="muted">Queue is empty.</td></tr>{% endfor %}
 </tbody></table>
+{% if counts.active %}<script>setTimeout(() => location.reload(), 3000);</script>{% endif %}
 {% endblock %}

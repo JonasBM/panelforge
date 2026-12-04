@@ -34,6 +34,39 @@ page per panel.
   Exporter identity is `panelforge-kfx-v2-cover`; existing outputs show
   `exporter_outdated`. CA preparation is in `unraid/panelforge.xml`,
   `ca_profile.xml`, `unraid/panelforge-icon.png`, `docs/install.md`.
+- **Adaptive content-first framing (2026-12-03, local only):** automatic
+  panels now default to a source-tight viewport; expansion is asymmetric and
+  only for associated balloon/caption content crossing the boundary, with no
+  uniform context. The window uses zero uniform margin (full width for wide
+  panels); legacy 1.2%/3% framing is selectable. Conservative ownership
+  suppression removes a non-owner expansion only when one owner contains the
+  complete glyph/balloon, the non-owner has no meaningful clipped glyph
+  fragment, and ownership is certain; reading order breaks ties. Framing is
+  applied after cached detection and never reruns inference. Manual viewport
+  overrides are preserved. Local cached evaluation (584 panels) reports mean
+  viewport/source area 1.070, text coverage 815/815, 500 full-width windows
+  versus 1.163, 814/815 and 0 for legacy; 34 redundant text-panel expansions
+  are suppressed. See `docs/adaptive-framing.md` and decision 0016. Not
+  device-tested.
+- **Production usability additions (2026-12-03, local only):** Settings can
+  queue a confirmed bulk cached re-export of converted/needs-review books
+  (`POST /api/books/reexport`, `{"confirm": true}`); this re-frames from cached
+  detection and never runs inference. The book page/API reports the framing
+  policy recorded by the last export and flags a mismatch with the current
+  setting. `scripts/audit_framing_visual.py` generates per-panel expansion
+  reasons, adaptive/legacy KFX, final-KFX geometry comparisons and page
+  overlays without changing the algorithm.
+- **RC4 production usability (2026-12-03, local only):** review pages are
+  classified `review`/`advisory`/`none`; only blocking pages hold publication.
+  Per-book and per-series review policies override the global setting
+  (`book_settings`, `series_settings`; precedence book → series → global), and
+  series aliases canonicalise existing/future books. The WebUI has a filtered
+  page gallery, live per-page queue progress and a one-click audit ZIP. Content
+  completeness is measured on all substantive text; framed low-confidence text
+  panels are recovered without a general model union. FMA Vol. 06: 190 pages,
+  908 panels, 11 mandatory review pages (from 41), 0 omitted substantive text.
+  Previous five-chapter annotations preserved at 129/129, 0 FP, IoU 0.972. See
+  `docs/release-0.1.0-rc.4.md`.
 - **Visual panel editor (2026-12-03, local only):** the Review WebUI has a
   canvas editor with activation and zoom rectangles, per-page candidate
   switching, add/move/resize/delete/split/merge, order edits, undo/redo,
@@ -150,14 +183,22 @@ then test locally and record the result.
   image; `yj_publisher_panels` in both `book_metadata` and `content_features`.
   Do not set `virtual_panel` in the primary export.
 - Geometry: separate `source`, optional `viewport`, `window`, `image`.
-  `source` remains the tap region. CV `kumiko` keeps the 1.2% context and up-to
-  18% interrupted-gutter expansion. The model/hybrid path uses content-aware
-  viewports: source + 1.2% context, unioned with the full white balloon/caption
-  component around associated text (0.4% pad); crossing text is assigned to
-  both panels. Window matches viewport aspect; image formula
-  `(-x/w, -y/h, 1/w, 1/h)`. Phase 1 metadata without a viewport behaves as
-  before (`viewport == source`). See `docs/decisions/0003-panel-geometry.md`
-  and `docs/hybrid-detection.md`. Neither expanded viewport is device-tested.
+  `source` remains the tap region. Automatic framing defaults to adaptive:
+  `viewport == source` until an associated balloon/caption crosses a boundary,
+  then expands only the crossed sides (0.4% content pad). There is no blanket
+  context. A crossing balloon is assigned to both panels and overlapping
+  viewports are allowed; conservative ownership can suppress the non-owner
+  expansion when the complete dialogue is already contained by the owner and
+  no meaningful glyph fragment is clipped. The adaptive window has zero
+  uniform margin, so wide
+  panels reach full width; `legacy` restores the 1.2% context and 3% window
+  margin. CV `kumiko` still computes its detector-level bridge evidence, but the
+  final adaptive framing pass is text-evidence-driven; use the legacy policy
+  when reproducing the old CV viewport. Window
+  matches viewport aspect; image formula `(-x/w, -y/h, 1/w, 1/h)`. Manual
+  viewport overrides are never re-framed. See `docs/adaptive-framing.md`,
+  `docs/decisions/0003-panel-geometry.md` and decision 0016. Adaptive framing
+  is not device-tested.
 - Inference: `--detector model` defaults to ONNX Runtime CPU; NCNN runs the
   same decode/NMS/postprocessing. Do not treat Vulkan and ONNX as different
   detectors; preserve coordinate/detection parity and record the actual

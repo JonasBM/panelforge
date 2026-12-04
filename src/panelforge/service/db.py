@@ -112,7 +112,24 @@ CREATE TABLE IF NOT EXISTS app_state (
 );
 """
 
-MIGRATIONS = [(1, SCHEMA_V1)]
+SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS book_settings (
+    book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    review_policy TEXT
+);
+CREATE TABLE IF NOT EXISTS series_settings (
+    library_id TEXT NOT NULL,
+    series TEXT NOT NULL,
+    review_policy TEXT,
+    alias_of TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (library_id, series)
+);
+CREATE INDEX IF NOT EXISTS series_settings_alias_idx
+    ON series_settings(library_id, alias_of);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2)]
 
 
 def utcnow() -> str:
@@ -303,6 +320,201 @@ class Database:
                 (*params, limit, offset),
             ).fetchall()
             return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def list_reexport_candidates(self, *, limit: int = 100000) -> list[dict[str, Any]]:
+        """Books that can be re-exported from existing cached detection.
+
+        Only books with durable panel metadata and a present source are
+        eligible. Active jobs are excluded so a bulk action cannot enqueue the
+        same book twice; the per-book enqueue check remains the final guard.
+        """
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT b.*, l.default_direction AS library_direction FROM books b "
+                "JOIN libraries l ON l.id=b.library_id "
+                "WHERE b.availability='present' "
+                "AND b.metadata_relpath IS NOT NULL "
+                "AND b.metadata_relpath != '' "
+                "AND b.job_state IN ('completed','completed_with_warnings','needs_review') "
+                "ORDER BY b.series IS NULL, b.series, b.volume, b.chapter, "
+                "b.relative_path LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
+    def get_book_review_policy(self, book_id: int) -> str | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT review_policy FROM book_settings WHERE book_id=?", (book_id,)
+            ).fetchone()
+            return str(row["review_policy"]) if row and row["review_policy"] else None
+        finally:
+            conn.close()
+
+    def set_book_review_policy(self, book_id: int, policy: str | None) -> None:
+        with self.transaction() as conn:
+            if conn.execute("SELECT 1 FROM books WHERE id=?", (book_id,)).fetchone() is None:
+                raise InputError(f"book {book_id} does not exist")
+            if policy:
+                conn.execute(
+                    "INSERT INTO book_settings(book_id, review_policy) VALUES(?,?) "
+                    "ON CONFLICT(book_id) DO UPDATE SET review_policy=excluded.review_policy",
+                    (book_id, policy),
+                )
+            else:
+                conn.execute("DELETE FROM book_settings WHERE book_id=?", (book_id,))
+            conn.execute("UPDATE books SET updated_at=? WHERE id=?", (utcnow(), book_id))
+
+    def get_series_setting(self, library_id: str, series: str) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM series_settings WHERE library_id=? AND series=?",
+                (library_id, series),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def set_series_review_policy(
+        self, library_id: str, series: str, policy: str | None
+    ) -> None:
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT alias_of FROM series_settings WHERE library_id=? AND series=?",
+                (library_id, series),
+            ).fetchone()
+            alias_of = row["alias_of"] if row else None
+            if policy or alias_of:
+                conn.execute(
+                    "INSERT INTO series_settings(library_id, series, review_policy, alias_of, updated_at) "
+                    "VALUES(?,?,?,?,?) ON CONFLICT(library_id, series) DO UPDATE SET "
+                    "review_policy=excluded.review_policy, updated_at=excluded.updated_at",
+                    (library_id, series, policy, alias_of, utcnow()),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM series_settings WHERE library_id=? AND series=?",
+                    (library_id, series),
+                )
+
+    def resolve_series_alias(self, library_id: str, series: str | None) -> str | None:
+        if not series:
+            return series
+        conn = self.connect()
+        try:
+            seen: set[str] = set()
+            current = series
+            while current and current not in seen:
+                seen.add(current)
+                row = conn.execute(
+                    "SELECT alias_of FROM series_settings WHERE library_id=? AND series=?",
+                    (library_id, current),
+                ).fetchone()
+                target = str(row["alias_of"]).strip() if row and row["alias_of"] else ""
+                if not target or target == current:
+                    break
+                current = target
+            return current
+        finally:
+            conn.close()
+
+    def set_series_alias(
+        self, library_id: str, alias: str, canonical: str | None
+    ) -> None:
+        alias = alias.strip()
+        canonical = (canonical or "").strip() or None
+        if not alias:
+            raise InputError("series alias cannot be empty")
+        if canonical and canonical == alias:
+            canonical = None
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT review_policy FROM series_settings WHERE library_id=? AND series=?",
+                (library_id, alias),
+            ).fetchone()
+            policy = row["review_policy"] if row else None
+            if policy or canonical:
+                conn.execute(
+                    "INSERT INTO series_settings(library_id, series, review_policy, alias_of, updated_at) "
+                    "VALUES(?,?,?,?,?) ON CONFLICT(library_id, series) DO UPDATE SET "
+                    "alias_of=excluded.alias_of, updated_at=excluded.updated_at",
+                    (library_id, alias, policy, canonical, utcnow()),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM series_settings WHERE library_id=? AND series=?",
+                    (library_id, alias),
+                )
+            if canonical:
+                conn.execute(
+                    "UPDATE books SET series=?, updated_at=? "
+                    "WHERE library_id=? AND series=?",
+                    (canonical, utcnow(), library_id, alias),
+                )
+            conn.execute(
+                "UPDATE books SET updated_at=? WHERE library_id=? AND series=?",
+                (utcnow(), library_id, canonical or alias),
+            )
+
+    def effective_review_policy(
+        self, book: dict[str, Any], global_policy: str
+    ) -> str:
+        book_policy = self.get_book_review_policy(int(book["id"]))
+        if book_policy in {"require", "warn", "full-page"}:
+            return book_policy
+        series = book.get("series") or ""
+        if series:
+            setting = self.get_series_setting(str(book["library_id"]), str(series))
+            policy = setting.get("review_policy") if setting else None
+            if policy in {"require", "warn", "full-page"}:
+                return str(policy)
+        return global_policy
+
+    def series_overview(self, library_id: str | None = None) -> list[dict[str, Any]]:
+        where = "WHERE b.library_id=?" if library_id else ""
+        params: tuple[Any, ...] = (library_id,) if library_id else ()
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT b.library_id, COALESCE(b.series, b.title, b.relative_path) AS series, "
+                "COUNT(*) AS books, "
+                "SUM(CASE WHEN b.review_required=1 THEN 1 ELSE 0 END) AS review, "
+                "MAX(s.review_policy) AS review_policy, MAX(s.alias_of) AS alias_of "
+                "FROM books b LEFT JOIN series_settings s "
+                "ON s.library_id=b.library_id AND s.series=COALESCE(b.series, b.title, b.relative_path) "
+                f"{where} GROUP BY b.library_id, "
+                "COALESCE(b.series, b.title, b.relative_path) "
+                "ORDER BY 2 COLLATE NOCASE",
+                params,
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
+    def list_series_aliases(self, library_id: str | None = None) -> list[dict[str, Any]]:
+        where = "WHERE library_id=?" if library_id else ""
+        params: tuple[Any, ...] = (library_id,) if library_id else ()
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT library_id, series AS alias, alias_of AS canonical "
+                f"FROM series_settings {where} "
+                "AND alias_of IS NOT NULL AND alias_of != '' "
+                "ORDER BY library_id, series COLLATE NOCASE"
+                if where else
+                "SELECT library_id, series AS alias, alias_of AS canonical "
+                "FROM series_settings WHERE alias_of IS NOT NULL AND alias_of != '' "
+                "ORDER BY library_id, series COLLATE NOCASE",
+                params,
+            ).fetchall()
+            return [dict(row) for row in rows]
         finally:
             conn.close()
 
@@ -531,7 +743,7 @@ class Database:
             return dict(conn.execute("SELECT * FROM jobs WHERE id=?", (row["id"],)).fetchone())
 
     def set_stage(self, job_id: int, stage: str, *, progress: float | None = None,
-                  message: str | None = None) -> None:
+                  message: str | None = None, event: bool = True) -> None:
         state = stage if stage in {"detecting", "exporting", "validating", "publishing"} else "detecting"
         now = utcnow()
         with self.transaction() as conn:
@@ -545,7 +757,7 @@ class Database:
             )
             conn.execute("UPDATE books SET job_state=?, updated_at=? WHERE id=?",
                          (state, now, job["book_id"]))
-            if message:
+            if message and event:
                 self._event(conn, job["book_id"], job_id, "info", stage, message)
 
     def finish_job(self, job_id: int, *, review_required: bool, review_reasons: list[str],

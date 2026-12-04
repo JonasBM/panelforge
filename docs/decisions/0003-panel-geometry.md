@@ -1,7 +1,8 @@
 # 0003 — Three-rectangle panel geometry
 
-- Status: accepted; viewport extension added 2026-12-02 (not yet device-tested)
-- Date: 2026-12-01, revised 2026-12-02
+- Status: accepted; viewport extension added 2026-12-02; adaptive framing added
+  2026-12-03 (not yet device-tested)
+- Date: 2026-12-01, revised 2026-12-02 and 2026-12-03
 
 ## Context
 
@@ -14,14 +15,19 @@ Manual and automatic panels both need a predictable contract.
 Store `source`, optional `viewport`, `window` and `image` separately.
 
 - `source`: panel on the page, page fractions, top-left origin; tap region.
-- `viewport`: optional visible region, a superset of `source`. Automatic
-  detection expands by 1.2% of the page per side (clipped) so dialogue crossing
-  the panel border stays visible; an interrupted vertical gutter expands it by
-  up to 18% on that side. When absent, `viewport == source`. The model/hybrid
-  path replaces the blanket expansion with content-aware balloon/caption
-  union; see decision 0010.
-- `window`: centred, largest rectangle with the **viewport** aspect that fits
-  with a 3% margin per side; page fractions.
+- `viewport`: optional visible region, a superset of `source`. The default
+  automatic framing is **adaptive**: it starts exactly at `source` and expands
+  only on a side where an associated balloon/caption crosses the boundary. A
+  text/caption wholly inside the panel adds no padding. The original uniform
+  1.2% context margin remains selectable as the `legacy` policy for cached
+  comparisons. The CV detector's own interrupted-gutter bridge evidence still
+  exists in detection diagnostics, but the final framing pass is source/text
+  based; `legacy` reconstructs the uniform context, not the historical 18%
+  bridge. When absent, `viewport == source`. See decision 0016.
+- `window`: centred, largest rectangle with the **viewport** aspect. Adaptive
+  framing uses zero uniform margin, so a wide/full-width panel window reaches
+  the display width. The legacy policy keeps the previous 3% per-side margin;
+  page fractions.
 - `image`: the page image inside the window, window fractions; may extend
   outside 0..1. Computed from the viewport as `(-x/w, -y/h, 1/w, 1/h)`.
 
@@ -36,7 +42,9 @@ this new use requires a physical device test.
 ## Consequences
 
 - No distortion from anisotropic scaling.
-- Re-exporting after changing the margin does not require re-detection; only
-  the window changes, and the image formula is independent of the window.
+- Re-exporting after changing the framing policy or margin does not require
+  re-detection; the viewport is rebuilt from `source` plus cached text boxes,
+  only the window/image changes, and the image formula is independent of the
+  window. Manual viewport overrides are not modified.
 - If a source image is rotated/cropped after detection, coordinates must be
   transformed; the exporter does not guess.

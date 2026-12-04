@@ -79,7 +79,10 @@ def _add_panel_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--panels", type=Path, help="panel metadata JSON file")
     parser.add_argument("--direction", choices=["ltr", "rtl"], help="override reading direction")
     parser.add_argument("--margin", type=float, default=0.03,
-                        help="magnified-view margin as a page fraction per side (default 0.03)")
+                        help="legacy magnified-view margin per side (default 0.03); "
+                             "adaptive framing uses zero uniform margin")
+    parser.add_argument("--framing", choices=["adaptive", "legacy"], default="adaptive",
+                        help="Guided View framing policy (default: adaptive content-first)")
     parser.add_argument("--declare-spread", action="store_true",
                         help="declare yj_double_page_spread when a wide page is present")
     parser.add_argument("--cover-page", type=int,
@@ -111,6 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--report", type=Path, help="write a detection-quality JSON report")
     p.add_argument("--direction", choices=["ltr", "rtl"])
     p.add_argument("--margin", type=float, default=0.03)
+    p.add_argument("--framing", choices=["adaptive", "legacy"], default="adaptive")
     _add_inference_options(p)
     _add_common_metadata(p)
     _add_debug(p)
@@ -168,6 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-validate", action="store_true")
     p.add_argument("--direction", choices=["ltr", "rtl"])
     p.add_argument("--margin", type=float, default=0.03)
+    p.add_argument("--framing", choices=["adaptive", "legacy"], default="adaptive")
     p.add_argument("--declare-spread", action="store_true")
     p.add_argument("--cover-page", type=int,
                    help="1-based cover page (default: ComicInfo FrontCover, else page 1)")
@@ -265,7 +270,8 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "detect":
         outcome = detect_panels(
             args.input, panels_path=args.panels, direction=args.direction,
-            detector_name=args.detector, margin=args.margin, title=args.title,
+            detector_name=args.detector, margin=args.margin,
+            framing=getattr(args, "framing", "adaptive"), title=args.title,
             author=args.author, publisher=args.publisher, language=args.language,
             description=args.description,
             model_dir=getattr(args, "model_dir", None),
@@ -323,6 +329,7 @@ def _dispatch(args: argparse.Namespace) -> int:
             direction=args.direction,
             detector_name=detector,
             margin=args.margin,
+            framing=getattr(args, "framing", "adaptive"),
             title=args.title,
             author=args.author,
             publisher=args.publisher,
@@ -414,6 +421,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         results = batch(
             args.input, args.output, panels_dir=getattr(args, "panels_dir", None),
             direction=args.direction, detector_name=args.detector, margin=args.margin,
+            framing=getattr(args, "framing", "adaptive"),
             title=args.title, author=args.author, publisher=args.publisher,
             language=args.language, validate=not args.no_validate,
             declare_spread=args.declare_spread,

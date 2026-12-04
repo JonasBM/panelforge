@@ -258,3 +258,21 @@ removal, unsupported-division merging and independent dialogue coverage.
   suppressed.
 
 See [multipass-detection.md](multipass-detection.md) and decision 0011.
+
+## RC4 FMA Vol. 06 content/review evaluation (2026-12-03)
+
+Local RTL run with the multipass ONNX CPU detector and adaptive framing:
+
+- 190 pages, **908 panels**, detector `panelforge-multipass-v3-recovery`;
+- 11 mandatory-review pages, 53 advisory, 126 no-flag pages;
+- **789/789 substantive text boxes complete, 0 omitted**;
+- 16 full-page pages (covers/title/credits/bonus pages); full-page display
+  preserves their visible content;
+- the missed top-right dialogue panel on page 187 is recovered (4 → 5 panels);
+- mean viewport/source area ratio 1.051, mean magnification 0.979, 408 expanded
+  panels, 15 redundant text-panel expansions suppressed by ownership.
+
+The previous five-chapter regression remains **129/129 matched, 0 false
+positives, 0 merged/split/missed, mean IoU 0.972**. It is tuning/regression
+data, not an unseen benchmark. See
+[release-0.1.0-rc.4.md](release-0.1.0-rc.4.md).

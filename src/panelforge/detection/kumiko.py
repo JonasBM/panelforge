@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import io
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +47,7 @@ from .refine import (
     page_gray,
     refine_boxes,
 )
+from .review import classify_review
 
 KUMIKO_VERSION = "njean42/kumiko@9d587ae + gutter-xycut-v2+refine"
 FULL_PAGE_SINGLE = 0.50       # a lone panel covering at least this -> full page
@@ -58,6 +60,7 @@ MIN_COVERAGE = 0.70
 GUTTER_DARK = 90
 GUTTER_LINE_RATIO = 0.45
 GUTTER_LINES = 3
+
 CONTEXT_MARGIN = 0.012  # page fraction of artwork kept around each panel
 
 
@@ -571,6 +574,7 @@ class KumikoDetector:
         direction: str,
         metadata: dict[str, str],
         margin: float | None = None,
+        progress: Callable[[int, int, str], None] | None = None,
         **_,
     ) -> DetectorResult:
         if not pages or not isinstance(pages[0], PageImage):
@@ -581,27 +585,6 @@ class KumikoDetector:
 
             cv2.setNumThreads(1)  # predictable CPU use under container quotas
         rtl = direction == "rtl"
-        review_reasons = {
-            "possible_missed_panels",
-            "full_page_low_ink",
-            "spread_half_low_ink",
-            "empty",
-            "crash",
-            "merged",
-            "merged_narrow",
-            "bridged_gutter",
-            "overlap",
-            "coverage",
-            "hole",
-            "removed_anomaly",
-            "deoverlap",
-            "possible_merged_panel",
-            "candidate_disagreement",
-            "spread_half_possible_missed",
-            "spread_half_empty",
-            "spread_half_crash",
-            "spread_span_possible",
-        }
         page_infos: list[PageInfo] = []
         stats: list[dict[str, Any]] = []
         warnings: list[str] = []
@@ -659,9 +642,17 @@ class KumikoDetector:
                 bridged_viewports = _expand_bridged_viewports(
                     gray_for_page, info.panels, page.width, page.height
                 )
-                info.review_required = any(r in review_reasons for r in result.reasons)
                 info.review_reasons = list(dict.fromkeys(result.reasons))
+                info.review_severity = classify_review(
+                    info.review_reasons, has_panels=bool(info.panels)
+                )
+                info.review_required = info.review_severity == "review"
                 page_infos.append(info)
+                if progress is not None:
+                    progress(
+                        index + 1, len(pages),
+                        f"detecting page {index + 1}/{len(pages)}",
+                    )
                 stats.append(
                     {
                         "page": index + 1,
@@ -670,6 +661,7 @@ class KumikoDetector:
                         "final_panels": len(info.panels),
                         "kind": result.kind,
                         "review": info.review_required,
+                        "severity": info.review_severity,
                         "reasons": info.review_reasons,
                         "gutters": list(result.gutters),
                         "spread": page.is_spread,

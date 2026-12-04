@@ -24,6 +24,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .. import __version__
 from ..config import Settings
+from ..detection.review import classify_review
 from ..doctor import run_doctor
 from ..exporters.kfx import KFX_EXPORTER_VERSION
 from . import editor as editor_service
@@ -64,6 +65,11 @@ def _json_reasons(value: str | None) -> list[str]:
 def _book_public(book: dict[str, Any], settings: ServiceSettings) -> dict[str, Any]:
     out = dict(book)
     out["review_reasons"] = _json_reasons(book.get("review_reasons"))
+    out["review_severity"] = (
+        "review" if out.get("review_required")
+        else "advisory" if out["review_reasons"]
+        else "none"
+    )
     out["output_exists"] = False
     if book.get("output_relpath"):
         try:
@@ -83,6 +89,59 @@ def _book_public(book: dict[str, Any], settings: ServiceSettings) -> dict[str, A
         except ValueError:
             pass
     return out
+
+
+def _framing_status(settings: ServiceSettings, book: dict[str, Any]) -> dict[str, Any]:
+    """Read the framing policy used for the last export, if recorded."""
+    status: dict[str, Any] = {
+        "policy": None,
+        "recorded": False,
+        "outdated": False,
+        "current_policy": settings.framing,
+    }
+    relpath = book.get("metadata_relpath")
+    if not relpath:
+        return status
+    try:
+        report_path = safe_join(settings.metadata_dir, relpath) / "report.json"
+    except ValueError:
+        return status
+    if not report_path.is_file():
+        return status
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return status
+    framing = report.get("framing") if isinstance(report, dict) else None
+    if not isinstance(framing, dict):
+        return status
+    policy = framing.get("policy")
+    if policy not in {"adaptive", "legacy"}:
+        return status
+    status.update(
+        {
+            "policy": policy,
+            "recorded": True,
+            "outdated": policy != settings.framing,
+        }
+    )
+    return status
+
+
+def _page_review_severity(page: dict[str, Any]) -> str:
+    review = page.get("review") if isinstance(page, dict) else None
+    reasons = review.get("reasons", []) if isinstance(review, dict) else []
+    return classify_review(reasons, has_panels=bool(page.get("panels")))
+
+
+def _enrich_panel_pages(panel_data: dict[str, Any] | None) -> None:
+    if not panel_data:
+        return
+    for page in panel_data.get("pages", []) or []:
+        review = page.setdefault("review", {})
+        severity = _page_review_severity(page)
+        review["severity"] = severity
+        review["required"] = severity == "review"
 
 
 def _auth_ok(request: Request, token: str) -> bool:
@@ -546,7 +605,112 @@ def create_app(
 
     @app.get("/api/books/{book_id}", dependencies=[Depends(_require_read)])
     def api_book(book_id: int) -> dict[str, Any]:
-        return _book_public(book_or_404(book_id), ctx.settings)
+        book = book_or_404(book_id)
+        out = _book_public(book, ctx.settings)
+        out["framing"] = _framing_status(ctx.settings, book)
+        out["review_policy"] = db.get_book_review_policy(book_id)
+        out["effective_review_policy"] = db.effective_review_policy(
+            book, ctx.settings.review_policy
+        )
+        return out
+
+    @app.post("/api/books/reexport", dependencies=[Depends(_require_write)])
+    async def api_books_reexport(request: Request) -> dict[str, Any]:
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict) or not bool(payload.get("confirm")):
+            raise HTTPException(
+                400,
+                "bulk re-export requires confirm=true; cached detection is "
+                "reused and no inference is run",
+            )
+        candidates = db.list_reexport_candidates()
+        queued = 0
+        already_active = 0
+        failed: list[dict[str, str]] = []
+        for book in candidates:
+            try:
+                _job_id, created = db.enqueue(
+                    book["id"], action="convert",
+                    max_attempts=ctx.settings.max_attempts,
+                    profile=ctx.settings.profile,
+                )
+            except Exception as exc:
+                failed.append({"book": str(book.get("relative_path")), "error": str(exc)})
+                continue
+            if created:
+                queued += 1
+            else:
+                already_active += 1
+        return {
+            "candidates": len(candidates),
+            "queued": queued,
+            "already_active": already_active,
+            "failed": failed,
+            "framing": ctx.settings.framing,
+            "forced_redetection": False,
+        }
+
+    @app.put("/api/books/{book_id}/review-policy", dependencies=[Depends(_require_write)])
+    async def api_book_review_policy(book_id: int, request: Request) -> dict[str, Any]:
+        book_or_404(book_id)
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+        policy = payload.get("policy") if isinstance(payload, dict) else None
+        if policy in {"", "inherit", None}:
+            db.set_book_review_policy(book_id, None)
+        elif policy in {"require", "warn", "full-page"}:
+            db.set_book_review_policy(book_id, str(policy))
+        else:
+            raise HTTPException(400, "policy must be inherit, require, warn or full-page")
+        book = db.get_book(book_id)
+        return {
+            "book_id": book_id,
+            "policy": db.get_book_review_policy(book_id),
+            "effective": db.effective_review_policy(book, ctx.settings.review_policy),
+        }
+
+    @app.put("/api/series/review-policy", dependencies=[Depends(_require_write)])
+    async def api_series_review_policy(request: Request) -> dict[str, Any]:
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise HTTPException(400, "JSON object required")
+        library_id = str(payload.get("library_id") or "")
+        series = str(payload.get("series") or "")
+        policy = payload.get("policy")
+        if not library_id or not series:
+            raise HTTPException(400, "library_id and series are required")
+        if policy in {"", "inherit", None}:
+            db.set_series_review_policy(library_id, series, None)
+        elif policy in {"require", "warn", "full-page"}:
+            db.set_series_review_policy(library_id, series, str(policy))
+        else:
+            raise HTTPException(400, "policy must be inherit, require, warn or full-page")
+        return {"library_id": library_id, "series": series,
+                "policy": (db.get_series_setting(library_id, series) or {}).get("review_policy")}
+
+    @app.put("/api/series/alias", dependencies=[Depends(_require_write)])
+    async def api_series_alias(request: Request) -> dict[str, Any]:
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise HTTPException(400, "JSON object required")
+        library_id = str(payload.get("library_id") or "")
+        alias = str(payload.get("alias") or "").strip()
+        canonical = str(payload.get("canonical") or "").strip() or None
+        if not library_id or not alias:
+            raise HTTPException(400, "library_id and alias are required")
+        db.set_series_alias(library_id, alias, canonical)
+        return {"library_id": library_id, "alias": alias, "canonical": canonical}
 
     @app.get("/api/books/{book_id}/panels", dependencies=[Depends(_require_read)])
     def api_panels(book_id: int) -> JSONResponse:
@@ -557,6 +721,61 @@ def create_app(
         if not path.is_file():
             raise HTTPException(404, "panels.json missing")
         return JSONResponse(json.loads(path.read_text(encoding="utf-8")))
+
+    @app.get("/api/books/{book_id}/audit", dependencies=[Depends(_require_read)])
+    def api_audit_archive(book_id: int) -> FileResponse:
+        book = book_or_404(book_id)
+        if not book.get("metadata_relpath"):
+            raise HTTPException(404, "no metadata for audit archive")
+        meta_dir = safe_join(ctx.settings.metadata_dir, book["metadata_relpath"])
+        if not meta_dir.is_dir():
+            raise HTTPException(404, "metadata directory missing")
+        tmp_dir = ctx.settings.work_dir / "downloads"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        stem = Path(book["relative_path"]).stem
+        tmp = tmp_dir / f"panelforge-audit-{secrets.token_hex(8)}.zip"
+        allowed = (
+            "panels.json", "report.json", "manifest.json", "overrides.json",
+            "candidates.json", "diagnostics.json", "validation.json",
+            "conversion-report.json",
+        )
+        with zipfile.ZipFile(tmp, "w") as zf:
+            for name in allowed:
+                path = meta_dir / name
+                if path.is_file():
+                    zf.write(path, f"metadata/{name}")
+            preview_dir = meta_dir / "previews"
+            if preview_dir.is_dir():
+                for path in sorted(preview_dir.glob("preview-*")):
+                    if path.is_file():
+                        zf.write(path, f"previews/{path.name}")
+            if book.get("output_relpath"):
+                try:
+                    candidate = safe_join(ctx.settings.output_dir, book["output_relpath"])
+                except ValueError:
+                    candidate = None
+                if candidate is not None and candidate.is_file():
+                    zf.write(
+                        candidate, f"kfx/{candidate.name}",
+                        compress_type=zipfile.ZIP_STORED,
+                    )
+            readme = (
+                "PanelForge audit archive\n"
+                f"book_id: {book_id}\n"
+                f"relative_path: {book.get('relative_path')}\n"
+                f"source_sha256: {book.get('source_sha256')}\n"
+                f"detector_version: {book.get('detector_version') or ''}\n"
+                f"exporter_version: {book.get('exporter_version') or ''}\n"
+                f"review_required: {bool(book.get('review_required'))}\n"
+                f"review_reasons: {book.get('review_reasons') or '[]'}\n"
+                "\nContents are metadata, previews and the generated KFX. "
+                "The source CBZ is deliberately not included.\n"
+            )
+            zf.writestr("README.txt", readme)
+        return FileResponse(
+            tmp, media_type="application/zip", filename=f"{stem}-audit.zip",
+            background=BackgroundTask(lambda: tmp.unlink(missing_ok=True)),
+        )
 
     @app.get("/api/books/{book_id}/download", dependencies=[Depends(_require_read)])
     def api_download(book_id: int) -> FileResponse:
@@ -761,8 +980,8 @@ def create_app(
         updated = ctx.settings.to_dict()
         for key in ("scan_interval_seconds", "min_file_age_seconds", "stability_seconds",
                     "max_attempts", "work_retention_hours", "preview_max_width",
-                    "automation_enabled", "review_policy", "log_level", "detector", "model_dir",
-                    "inference_backend", "inference_device",
+                    "automation_enabled", "review_policy", "framing", "log_level", "detector",
+                    "model_dir", "inference_backend", "inference_device",
                     "allow_software_vulkan", "inference_fallback_cpu"):
             if key in payload:
                 updated[key] = payload[key]
@@ -871,10 +1090,63 @@ def create_app(
                     panels = json.loads(panels_path.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     panels = None
+        _enrich_panel_pages(panels)
         job = db.active_job_for(book_id)
         return render(
             request, "book.html", "library", book=book, manifest=manifest,
             panel_data=panels, active_job=job, events=db.events(limit=30, book_id=book_id),
+            framing_status=_framing_status(ctx.settings, book),
+            book_review_policy=db.get_book_review_policy(book_id),
+            effective_review_policy=db.effective_review_policy(
+                book, ctx.settings.review_policy
+            ),
+        )
+
+    @app.get("/books/{book_id}/gallery", response_class=HTMLResponse,
+             dependencies=[Depends(_require_read)])
+    def ui_gallery(request: Request, book_id: int,
+                   severity: str = "all", reason: str = "") -> HTMLResponse:
+        book = _book_public(book_or_404(book_id), ctx.settings)
+        pages = []
+        if book.get("metadata_relpath"):
+            meta_dir = safe_join(ctx.settings.metadata_dir, book["metadata_relpath"])
+            panels_path = meta_dir / "panels.json"
+            if panels_path.is_file():
+                try:
+                    panel_data = json.loads(panels_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    panel_data = None
+                _enrich_panel_pages(panel_data)
+                if panel_data:
+                    preview_dir = meta_dir / "previews"
+                    previews = {
+                        int(path.stem.split("p")[-1]): path.name
+                        for path in preview_dir.glob("preview-p*")
+                        if path.is_file()
+                    } if preview_dir.is_dir() else {}
+                    for page in panel_data.get("pages", []):
+                        review = page.get("review") or {}
+                        reasons = review.get("reasons", []) or []
+                        page_severity = review.get("severity", "none")
+                        if severity != "all" and page_severity != severity:
+                            continue
+                        if reason and reason.casefold() not in " ".join(
+                            str(item) for item in reasons
+                        ).casefold():
+                            continue
+                        pages.append(
+                            {
+                                "index": page.get("index", 0),
+                                "number": int(page.get("index", 0)) + 1,
+                                "panels": len(page.get("panels", [])),
+                                "severity": page_severity,
+                                "reasons": reasons,
+                                "has_preview": (page.get("index", 0) + 1) in previews,
+                            }
+                        )
+        return render(
+            request, "gallery.html", "library", book=book, pages=pages,
+            severity=severity, reason=reason,
         )
 
     @app.get("/books/{book_id}/edit", response_class=HTMLResponse,
@@ -914,6 +1186,7 @@ def create_app(
             request, "settings.html", "settings",
             libraries=db.list_libraries(), paused=db.get_state("worker_paused") == "1",
             counts=db.overview_counts(),
+            reexport_count=len(db.list_reexport_candidates()),
         )
 
     @app.get("/system", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
@@ -987,6 +1260,9 @@ def create_app(
         policy = str(form.get("review_policy", ""))
         if policy in {"require", "warn", "full-page"}:
             updated["review_policy"] = policy
+        framing = str(form.get("framing", ""))
+        if framing in {"adaptive", "legacy"}:
+            updated["framing"] = framing
         try:
             updated["scan_interval_seconds"] = int(form.get("scan_interval_seconds", 900))
         except ValueError:
@@ -1016,6 +1292,87 @@ def create_app(
         ctx.settings = candidate
         app.state.ctx.settings = candidate
         return redirect(request, "/settings", "settings+saved")
+
+    @app.get("/settings/series", response_class=HTMLResponse,
+             dependencies=[Depends(_require_read)])
+    def ui_series_settings(request: Request) -> HTMLResponse:
+        return render(
+            request, "series_settings.html", "settings",
+            series_rows=db.series_overview(),
+            aliases=db.list_series_aliases(),
+            libraries=db.list_libraries(),
+        )
+
+    @app.post("/ui/books/{book_id}/review-policy",
+              dependencies=[Depends(_require_write)])
+    async def ui_book_review_policy(request: Request, book_id: int) -> RedirectResponse:
+        book_or_404(book_id)
+        form = await request.form()
+        policy = str(form.get("policy", ""))
+        if policy in {"inherit", ""}:
+            db.set_book_review_policy(book_id, None)
+        elif policy in {"require", "warn", "full-page"}:
+            db.set_book_review_policy(book_id, policy)
+        return redirect(request, f"/books/{book_id}", "review+policy+updated")
+
+    @app.post("/ui/series/policy", dependencies=[Depends(_require_write)])
+    async def ui_series_policy(request: Request) -> RedirectResponse:
+        form = await request.form()
+        library_id = str(form.get("library_id") or "")
+        series = str(form.get("series") or "")
+        policy = str(form.get("policy") or "")
+        if library_id and series:
+            if policy in {"inherit", ""}:
+                db.set_series_review_policy(library_id, series, None)
+            elif policy in {"require", "warn", "full-page"}:
+                db.set_series_review_policy(library_id, series, policy)
+        return redirect(request, "/settings/series", "series+policy+updated")
+
+    @app.post("/ui/series/alias", dependencies=[Depends(_require_write)])
+    async def ui_series_alias(request: Request) -> RedirectResponse:
+        form = await request.form()
+        library_id = str(form.get("library_id") or "")
+        alias = str(form.get("alias") or "").strip()
+        canonical = str(form.get("canonical") or "").strip() or None
+        if library_id and alias:
+            try:
+                db.set_series_alias(library_id, alias, canonical)
+            except Exception:
+                return redirect(request, "/settings/series", "alias+update+failed")
+        return redirect(request, "/settings/series", "series+alias+updated")
+
+    @app.post("/ui/books/reexport", dependencies=[Depends(_require_write)])
+    async def ui_books_reexport(request: Request) -> RedirectResponse:
+        form = await request.form()
+        if str(form.get("confirm", "")) != "on":
+            return redirect(
+                request, "/settings",
+                "bulk+re-export+requires+confirmation",
+            )
+        candidates = db.list_reexport_candidates()
+        queued = 0
+        active = 0
+        failed = 0
+        for book in candidates:
+            try:
+                _job_id, created = db.enqueue(
+                    book["id"], action="convert",
+                    max_attempts=ctx.settings.max_attempts,
+                    profile=ctx.settings.profile,
+                )
+            except Exception:
+                failed += 1
+                continue
+            if created:
+                queued += 1
+            else:
+                active += 1
+        message = f"queued+{queued}+cached+re-exports"
+        if active:
+            message += f";+{active}+already+active"
+        if failed:
+            message += f";+{failed}+failed"
+        return redirect(request, "/settings", message)
 
     return app
 

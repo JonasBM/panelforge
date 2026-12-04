@@ -10,12 +10,20 @@
     <table class="kv">
       <tr><th>State</th><td><span class="state state-{{ book.job_state }}">{{ book.job_state }}</span></td></tr>
       <tr><th>Availability</th><td>{{ book.availability }}</td></tr>
-      <tr><th>Review</th><td>{{ book.review_reasons|join(', ') if book.review_required else 'none' }}</td></tr>
+      <tr><th>Review</th><td><span class="badge {{ 'warn' if book.review_severity == 'review' else 'muted' if book.review_severity == 'none' else '' }}">{{ book.review_severity }}</span> {{ book.review_reasons|join(', ') }}</td></tr>
+      <tr><th>Review policy</th><td>{{ effective_review_policy }}{% if book_review_policy %} <span class="badge">book override</span>{% endif %}
+        {% if writable %}<form method="post" action="/ui/books/{{ book.id }}/review-policy" style="display:inline;margin-left:8px">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}"><select name="policy">
+          <option value="inherit" {{ 'selected' if not book_review_policy else '' }}>inherit</option>
+          {% for pol in ['require','warn','full-page'] %}<option value="{{ pol }}" {{ 'selected' if book_review_policy == pol else '' }}>{{ pol }}</option>{% endfor %}
+          </select><button class="small">Set</button></form>{% endif %}
+      </td></tr>
       <tr><th>Direction</th><td>{{ book.direction }}</td></tr>
       <tr><th>Pages</th><td>{{ book.page_count or '?' }}</td></tr>
       <tr><th>Source SHA</th><td class="mono small">{{ (book.source_sha256 or '')[:24] }}</td></tr>
       <tr><th>Output</th><td>{{ book.output_relpath or '—' }}{% if book.output_sha256 %}<div class="mono small">{{ book.output_sha256[:24] }}</div>{% endif %}</td></tr>
       <tr><th>Detector</th><td>{{ book.detector_version or '—' }}</td></tr>
+      <tr><th>Guided View framing</th><td>{% if framing_status.recorded %}{{ framing_status.policy }}{% if framing_status.outdated %} <span class="badge warn">current setting is {{ framing_status.current_policy }}; re-export required</span>{% endif %}{% else %}<span class="muted">not recorded</span>{% endif %}</td></tr>
       <tr><th>Exporter</th><td>{{ book.exporter_version or '—' }}{% if book.exporter_outdated %} <span class="badge warn">re-export required</span>{% endif %}</td></tr>
     </table>
     <div class="actions">
@@ -27,15 +35,17 @@
       {% endif %}
       {% if book.output_exists %}<a class="button" href="/api/books/{{ book.id }}/download">Download KFX</a>{% endif %}
       {% if book.metadata_relpath %}<a class="button" href="/api/books/{{ book.id }}/panels">Panel JSON</a>
-      <a class="button" href="/books/{{ book.id }}/edit">Visual panel editor</a>{% endif %}
+      <a class="button" href="/books/{{ book.id }}/edit">Visual panel editor</a>
+      <a class="button" href="/books/{{ book.id }}/gallery">Page gallery</a>
+      <a class="button" href="/api/books/{{ book.id }}/audit">Download audit archive</a>{% endif %}
     </div>
   </div>
   <div class="panel">
     <h2>Pages</h2>
     {% if panel_data %}
-      <table><thead><tr><th>Page</th><th>Panels</th><th>Review</th><th>Preview</th></tr></thead><tbody>
+      <table><thead><tr><th>Page</th><th>Panels</th><th>Severity</th><th>Review</th><th>Preview</th></tr></thead><tbody>
       {% for p in panel_data.pages %}
-      <tr><td>{{ p.index + 1 }}</td><td>{{ p.panels|length }}</td><td>{{ p.review.reasons|join(', ') if p.review.required else '' }}</td>
+      <tr><td>{{ p.index + 1 }}</td><td>{{ p.panels|length }}</td><td><span class="badge {{ 'warn' if p.review.severity == 'review' else 'muted' if p.review.severity == 'none' else '' }}">{{ p.review.severity }}</span></td><td>{{ p.review.reasons|join(', ') }}</td>
       <td><a href="/api/books/{{ book.id }}/previews/{{ p.index + 1 }}">view</a> · <a href="/books/{{ book.id }}/edit?page={{ p.index + 1 }}">edit</a></td></tr>
       {% endfor %}
       </tbody></table>

@@ -35,6 +35,7 @@ def main() -> int:
     ap.add_argument("output", type=Path, help="output directory")
     ap.add_argument("--convert", action="store_true", help="also export KFX")
     ap.add_argument("--direction", choices=["ltr", "rtl"], help="override reading direction")
+    ap.add_argument("--framing", choices=["adaptive", "legacy"], default="adaptive")
     ap.add_argument("--limit", type=int, default=0, help="process at most N archives")
     args = ap.parse_args()
 
@@ -57,7 +58,8 @@ def main() -> int:
         entry: dict[str, object] = {"input": str(archive), "name": archive.name}
         try:
             detection = detect_panels(
-                archive, detector_name="kumiko", direction=args.direction
+                archive, detector_name="kumiko", direction=args.direction,
+                framing=args.framing,
             )
             detection.panel_set.save(target / "panels.json")
             previews = write_previews(archive, target / "previews", detection)
@@ -80,7 +82,8 @@ def main() -> int:
             if args.convert:
                 kfx = target / f"{stem}.kfx"
                 outcome = export(
-                    archive, kfx, detector_name="kumiko", direction=args.direction
+                    archive, kfx, detector_name="kumiko", direction=args.direction,
+                    framing=args.framing,
                 )
                 entry.update(
                     {

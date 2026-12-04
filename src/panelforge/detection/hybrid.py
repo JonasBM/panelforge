@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import time
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -32,9 +33,10 @@ from .inference import (
 from .kumiko import _deoverlap, _framed_blank_strip, _postprocess
 from .ordering import sort_reading_order
 from .refine import merge_small_fragments, page_gray, refine_boxes
+from .review import classify_review
 from .viewport import _balloon_box, viewports_for_panels
 
-HYBRID_VERSION = "panelforge-hybrid-v2"
+HYBRID_VERSION = "panelforge-hybrid-v3-recovery"
 MIN_CV_AREA = 0.003
 MAX_CV_AREA = 0.20
 SPLIT_TOLERANCE = 0.02
@@ -618,28 +620,11 @@ class HybridDetector:
         direction: str,
         metadata: dict[str, str],
         margin: float = 0.03,
+        progress: Callable[[int, int, str], None] | None = None,
         **_,
     ) -> DetectorResult:
         if not pages or not isinstance(pages[0], PageImage):
             raise PanelDataError("HybridDetector requires decoded PageImage objects")
-        review_reasons = {
-            "text_page",
-            "model_no_panels",
-            "model_error",
-            "possible_missed_panels",
-            "merged",
-            "overlap",
-            "coverage",
-            "hybrid_added_cv",
-            "hybrid_added_low_confidence",
-            "hybrid_removed_empty",
-            "hybrid_removed_sliver",
-            "hybrid_unresolved_proposal",
-            "hybrid_cv_rejected",
-            "hybrid_merged_false_split",
-            "hybrid_merged_unsupported_division",
-            "hybrid_split_missing_panel",
-        }
         page_infos: list[PageInfo] = []
         stats_pages: list[dict[str, Any]] = []
         warnings: list[str] = []
@@ -928,8 +913,16 @@ class HybridDetector:
                 ink = _ink(gray, rect)
                 if ink < MIN_INK:
                     continue
+                text_supported = _text_overlap(rect, text_boxes) >= 0.02
+                border_sum, border_max = _border_support(gray, rect)
+                # A white dialogue panel is not a balloon false-positive when
+                # it contains text AND has a real frame. This recovers missed
+                # narrative panels such as a mostly-white speech panel.
+                framed_text = (
+                    text_supported and border_sum >= 1.15 and border_max >= 0.45
+                )
                 white = _white_fraction(gray, rect)
-                if white >= 0.62 and ink < 0.25:
+                if white >= 0.62 and ink < 0.25 and not framed_text:
                     reasons.append("hybrid_cv_rejected")
                     decisions.append(
                         {
@@ -941,7 +934,7 @@ class HybridDetector:
                     )
                     continue
                 balloon = _balloon_coverage(rect, text_boxes, gray)
-                if balloon >= 0.45:
+                if balloon >= 0.45 and not framed_text:
                     reasons.append("hybrid_cv_rejected")
                     decisions.append(
                         {
@@ -951,10 +944,7 @@ class HybridDetector:
                         }
                     )
                     continue
-                border_sum, border_max = _border_support(gray, rect)
-                if _text_overlap(rect, text_boxes) < 0.02 and (
-                    border_sum < 1.15 or border_max < 0.45
-                ):
+                if not text_supported and (border_sum < 1.15 or border_max < 0.45):
                     decisions.append(
                         {
                             "action": "reject_low_confidence_no_support",
@@ -1071,9 +1061,17 @@ class HybridDetector:
                 )
                 panel.ensure_geometry(page.width, page.height, margin=margin)
                 info.panels.append(panel)
-            info.review_required = any(reason in review_reasons for reason in reasons)
             info.review_reasons = list(dict.fromkeys(reasons))
+            info.review_severity = classify_review(
+                info.review_reasons, has_panels=bool(info.panels)
+            )
+            info.review_required = info.review_severity == "review"
             page_infos.append(info)
+            if progress is not None:
+                progress(
+                    index + 1, len(pages),
+                    f"detecting page {index + 1}/{len(pages)}",
+                )
             diagnostics.update(
                 {
                     "cv_proposals": [r.to_dict() for r in cv_proposals],
@@ -1091,6 +1089,7 @@ class HybridDetector:
                     "model_panels": len(model_rects),
                     "final_panels": len(info.panels),
                     "review": info.review_required,
+                    "severity": info.review_severity,
                     "reasons": info.review_reasons,
                     "spread": page.is_spread,
                     "backend": self.choice.resolved,

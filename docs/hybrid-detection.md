@@ -60,16 +60,24 @@ than to the final box only.
 
 ## 3. Content-aware viewport
 
-The old blanket 18% expansion is removed for the model/hybrid path. The
-activation rectangle remains the detected panel. The viewport is:
+The old blanket 18% expansion is removed for the model/hybrid path. From
+2026-12-03 the default is **adaptive content-first framing** (decision 0016):
+the viewport starts exactly at the source and expands only where an associated
+balloon/caption crosses the boundary, asymmetrically and with 0.4% only on the
+crossed sides. The window uses zero uniform margin, so wide panels reach full
+display width. The previous source + 1.2% context is retained as the explicit
+`legacy` policy. In either policy:
 
-- the source rectangle plus 1.2% page context per side;
-- unioned with the full white balloon/caption component around every text box
-  associated with the panel (overlap ≥ 4%), plus 0.4% padding;
+- the full white balloon/caption component around each text box is associated
+  when the text or balloon overlaps the panel (≥ 4%);
 - text that crosses a gutter is assigned to both adjacent panels, so both
   viewports contain the complete balloon;
 - aspect is preserved and the window uses the same viewport aspect. The KFX
   encoding path and image formula are unchanged.
+
+Local cached evaluation of the five chapters (584 panels) is in
+[adaptive-framing.md](adaptive-framing.md): adaptive mean viewport/source area
+ratio 1.098 and 815/815 text coverage versus 1.163 and 814/815 for legacy.
 
 Local result on Daemons 0003.1 page 12: the crossing balloon is contained by
 the first panel's viewport (previous YOLO output: not contained). Mean viewport

@@ -21,10 +21,22 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Current suite: **125 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
+Current suite: **156 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
 
 - coordinate normalisation, window/image inversion, aspect checks;
 - optional viewport expansion, containment validation and JSON round trip;
+- adaptive source-tight framing, contained-text no-padding, asymmetric crossing
+  expansion, zero-margin/full-width windows, legacy framing, manual viewport
+  preservation, cached report text extraction and cached re-export with
+  detection disabled;
+- confirmed bulk cached re-export (API/UI), framing-policy recording and
+  mismatch status on the book page/API;
+- conservative balloon ownership: complete owner containment, balloon-body
+  geometry, reading-order tie-break, retained clipped text and ambiguous
+  ownership fallbacks;
+- RC4 review severity, zero-panel advisory classification, content completeness
+  and omission, framing-review reconciliation, per-book/series policy precedence,
+  series aliases, audit archives, gallery filters and page-progress callbacks;
 - region refinement of paired borders, interrupted/bridged gutters, thin
   gutters, T-junctions, single-panel no-split and borderless-splash rejection;
 - RTL X-Y-cut ordering for tall side panels and T-junctions, plus LTR grid order;
@@ -141,8 +153,18 @@ Detection metrics for the five real manga samples are in
 [detection-quality.md](detection-quality.md): CV 541 panels, YOLO26 570,
 hybrid 589 and multipass 590 across 98 pages, with difficult pages flagged for review. The hybrid
 local annotation result and content-aware viewport checks are in
-[hybrid-detection.md](hybrid-detection.md). No automatic model/hybrid KFX has
-been device-tested.
+[hybrid-detection.md](hybrid-detection.md). Adaptive framing is evaluated
+separately on the same cached 584-panel set in
+[adaptive-framing.md](adaptive-framing.md): mean viewport/source area 1.098 and
+815/815 text coverage versus 1.163 and 814/815 for legacy. No automatic
+model/hybrid/adaptive KFX has been device-tested.
+
+RC4 FMA Vol. 06 evaluation (local, RTL, multipass ONNX CPU, adaptive framing):
+190 pages, 908 panels, 11 mandatory review pages (previous cached run: 41),
+53 advisory pages, 789/789 substantive text boxes complete, 0 omitted. Page
+187's missed top-right narrative panel is recovered. The previous five-chapter
+annotation regression remains 129/129 matched, 0 false positives, mean IoU
+0.972; see [release-0.1.0-rc.4.md](release-0.1.0-rc.4.md).
 
 Browser-level editor tests are in `tests/browser/` (Playwright/Chromium):
 rectangle creation, move/resize/delete/split/merge, undo/redo, candidate

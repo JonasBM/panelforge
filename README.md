@@ -49,9 +49,21 @@ quadrants, and not one cropped page per panel.
   cross-filesystem publication, manual overrides, durable metadata.
 - WebUI/API: overview, library, queue, review, history, settings, system,
   KFX downloads, selected-book ZIP download, health endpoint, Argon2id administrator login.
+  Settings can queue a confirmed bulk cached re-export to apply a framing-policy
+  change to existing books without rerunning detection; the book page reports
+  the last recorded policy and flags a mismatch.
+- RC4 review usability: blocking/advisory severity, per-book and per-series
+  review policies, series aliases, filtered preview gallery, page-level live
+  progress and one-click audit ZIP download.
 - Manual panel metadata with an application-owned, versioned schema.
 - Panel geometry: source region, optional expanded zoom viewport and
-  page-image crop, with aspect/containment/self-consistency checks.
+  page-image crop, with aspect/containment/self-consistency checks. Adaptive
+  content-first framing is the default: source-tight viewports, asymmetric
+  expansion only where dialogue/captions cross the boundary, conservative
+  balloon-ownership suppression for redundant neighbouring expansions, zero
+  uniform window margin and full-width use for wide panels. Legacy uniform
+  framing remains selectable; re-export reuses cached detection without
+  inference.
 - Native KFX export via the device-proven calibre `kfxlib` KPF → KFX
   serializer, with `yj_publisher_panels` declarations and
   region → `zoom_target` → window → image fragments.
@@ -68,8 +80,6 @@ quadrants, and not one cropped page per panel.
 
 ## Not implemented yet
 
-- Manual panel editor UI (the durable `overrides.json` pipeline is supported;
-  review is read-only for now).
 - Chapter aggregation into volumes/collections.
 - Optional Calibre-Web-Automated ingest publishing.
 - Device validation of automatically detected KFX (CV or model).
@@ -234,10 +244,12 @@ installation.
 - [docs/architecture.md](docs/architecture.md) — components and data flow
 - [docs/detection-quality.md](docs/detection-quality.md) — Phase 2 evaluation
 - [docs/inference.md](docs/inference.md) — optional ONNX/NCNN model inference, parity, Vulkan and GPU reporting
+- [docs/adaptive-framing.md](docs/adaptive-framing.md) — source-tight/content-first framing, cached re-export and utilization metrics
 - [docs/hybrid-detection.md](docs/hybrid-detection.md) — YOLO26 + CV hybrid, content-aware viewports, precision and lossless pages
 - [docs/multipass-detection.md](docs/multipass-detection.md) — conservative boundary evidence, dialogue coverage, multi-pass benchmark
 - [docs/panel-editor.md](docs/panel-editor.md) — visual editor, overrides, candidates, review policy and Docker/browser tests
 - [docs/release-0.1.0-rc.3.md](docs/release-0.1.0-rc.3.md) — pre-release handover, security, defaults and limitations
+- [docs/release-0.1.0-rc.4.md](docs/release-0.1.0-rc.4.md) — RC4 content completeness, review severity, policies, gallery, progress and audit archive
 - [docs/install.md](docs/install.md) — public beta installation, Unraid/CA, Docker and upgrade guidance
 - [docs/auth.md](docs/auth.md) — first-run setup, Argon2id login, sessions, CSRF and password reset
 - [docs/cover-thumbnail-test.md](docs/cover-thumbnail-test.md) — PDOC cover thumbnail and stable identifier fix

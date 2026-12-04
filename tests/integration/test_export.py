@@ -9,6 +9,7 @@ from PIL import Image
 
 from panelforge.errors import PanelDataError
 from panelforge.pipeline import build_panel_set, export, validate_output
+from panelforge.validation import validate_kfx
 from tests.conftest import make_archive
 
 
@@ -31,6 +32,22 @@ def test_ltr_export_contains_real_panels(tmp_path, archive, panel_spec):
     assert outcome.report.direction == "ltr"
     assert outcome.report.publisher_panels_declared is True
     assert _sha(archive) == before
+
+
+@pytest.mark.slow
+def test_validation_can_return_parsed_kfx_geometry(tmp_path, archive, panel_spec):
+    out = tmp_path / "geometry.kfx"
+    outcome = export(archive, out, panels_path=panel_spec)
+    assert outcome.report is not None and outcome.report.ok
+    expected, _, _ = build_panel_set(archive, panels_path=panel_spec)
+    report = validate_kfx(out, expected, include_geometry=True)
+    assert report.ok
+    assert len(report.geometry) == 3
+    assert sum(len(page) for page in report.geometry) == 3
+    first = report.geometry[1][0]
+    assert set(first) >= {"ordinal", "source", "visible", "window", "image"}
+    data = report.to_dict()
+    assert data["geometry"][1][0]["ordinal"] == 1
 
 
 @pytest.mark.slow
@@ -133,7 +150,7 @@ def test_explicit_cover_page_is_embedded_and_flat_metadata_kept(tmp_path, archiv
     thumb_fragment = book.fragments.get(ftype="$164", fid=cover_fragment.value["$214"])
     thumb_media = book.fragments.get(ftype="$417", fid=thumb_fragment.value["$165"])
     assert thumb_media is not None and len(thumb_media.value.tobytes()) > 1000
-    assert outcome.result.exporter_version == "panelforge-kfx-v2-cover"
+    assert outcome.result.exporter_version == "panelforge-kfx-v3-rc4"
     im = Image.open(__import__("io").BytesIO(cover[1])).convert("RGB")
     r, g, b = im.getpixel((im.width // 4, im.height // 4))
     assert r > b and r > g  # fixture page 2 is pink/red, page 1 is blue

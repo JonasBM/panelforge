@@ -17,6 +17,13 @@
 </div>
 <form class="panel" method="post" action="/ui/settings">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+<h2>Guided View framing</h2>
+<p><label>Zoom framing policy
+<select name="framing">
+  <option value="adaptive" {{ 'selected' if settings.framing == 'adaptive' else '' }}>Adaptive content-first framing (recommended)</option>
+  <option value="legacy" {{ 'selected' if settings.framing == 'legacy' else '' }}>Legacy uniform 1.2% context margin</option>
+</select></label></p>
+<p class="muted">Adaptive starts at the detected panel and expands only where dialogue or captions cross the boundary. Re-exporting a book applies the change from cached detection without rerunning model inference. Manual viewport corrections are preserved.</p>
 <h2>Review and publication</h2>
 <p><label>Unresolved detection policy
 <select name="review_policy">
@@ -39,5 +46,12 @@
 <p><label><input type="checkbox" name="confirm_full_library"> I confirm enabling full-library automation may queue the entire existing library.</label></p>
 {% if writable %}<button>Save</button>{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
 </form>
-<p><a class="button small" href="/settings/security">Security settings</a></p>
+<form class="panel" method="post" action="/ui/books/reexport">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+<h2>Apply framing to existing books</h2>
+<p>Re-export converted books using cached detection where the cache is valid and the current framing policy. This does not force redetection or inference; a stale detector cache may still be rebuilt. Manual viewport overrides remain in place. Eligible books: {{ reexport_count }}.</p>
+<label><input type="checkbox" name="confirm"> I understand this queues {{ reexport_count }} cached re-export job(s).</label>
+{% if writable and reexport_count %}<button>Queue cached re-exports</button>{% elif not writable %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% else %}<p class="muted">No converted books with cached detection yet.</p>{% endif %}
+</form>
+<p><a class="button small" href="/settings/series">Series policies and aliases</a> <a class="button small" href="/settings/security">Security settings</a></p>
 {% endblock %}

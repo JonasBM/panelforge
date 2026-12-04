@@ -11,6 +11,7 @@ from typing import Any
 from PIL import Image
 
 from ..cbz import open_archive
+from ..detection.framing import geometry_margin
 from ..errors import PanelDataError
 from ..imaging import load_pages
 from ..models import PageInfo, Panel, PanelSet, PanelSource, Rect
@@ -252,7 +253,8 @@ def editor_payload(
         from .overrides import apply_overrides
 
         effective, _ = apply_overrides(
-            effective, overrides, source_sha256=source_sha
+            effective, overrides, source_sha256=source_sha,
+            margin=geometry_margin(settings.framing),
         )
     if page_number < 1 or page_number > len(effective.pages):
         raise PanelDataError(f"page {page_number} is outside the book")
@@ -334,6 +336,7 @@ def save_page_override(
     panels = _validate_page_payload(
         page=page, panels=[] if full_page else payload.get("panels", []),
         direction=automatic.reading_direction,
+        margin=geometry_margin(settings.framing),
     )
     expected_revision = int(payload.get("revision", 0))
     overrides = load_overrides(meta_dir / "overrides.json") or {}

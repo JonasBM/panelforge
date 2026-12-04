@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from ..cbz import open_archive
+from ..detection.framing import frame_panel_set, geometry_margin
 from ..detection.kumiko import KUMIKO_VERSION, KumikoDetector
+from ..detection.review import apply_review_severities, reconcile_after_framing
 from ..errors import PanelDataError
 from ..exporters import export_kfx
 from ..exporters.kfx import KFX_EXPORTER_VERSION
@@ -80,6 +82,10 @@ def _detector_identity(settings: ServiceSettings) -> str:
     return KUMIKO_VERSION
 
 
+def _framing_margin(settings: ServiceSettings) -> float:
+    return geometry_margin(settings.framing)
+
+
 def _source_path(settings: ServiceSettings, book: dict[str, Any]) -> Path:
     library = settings.library(book["library_id"])
     path = safe_join(library.path, book["relative_path"])
@@ -115,8 +121,13 @@ def _cached_panels(settings: ServiceSettings, db: Database, book: dict[str, Any]
         panel_set = PanelSet.load(panels_path)
     except PanelDataError:
         return None, manifest, [], None
+    # Cached panel metadata from before RC4 can carry over-broad review flags.
+    # Reclassify from the stored reason list, then let explicit approvals
+    # applied below clear pages.
+    apply_review_severities(panel_set)
     panel_set, warnings = apply_overrides(
-        panel_set, overrides, source_sha256=source_sha
+        panel_set, overrides, source_sha256=source_sha,
+        margin=_framing_margin(settings),
     )
     report = None
     report_path = meta_dir / "report.json"
@@ -128,8 +139,10 @@ def _cached_panels(settings: ServiceSettings, db: Database, book: dict[str, Any]
     return panel_set, report, warnings, str(manifest.get("detector_version") or "kumiko-cached")
 
 
-def _detect(settings: ServiceSettings, book: dict[str, Any], pages: list,
-            direction: str) -> tuple[PanelSet, dict[str, Any], list[str]]:
+def _detect(
+    settings: ServiceSettings, book: dict[str, Any], pages: list,
+    direction: str, *, progress=None,
+) -> tuple[PanelSet, dict[str, Any], list[str]]:
     metadata = {
         "title": book.get("title") or "",
         "author": "",
@@ -156,7 +169,9 @@ def _detect(settings: ServiceSettings, book: dict[str, Any], pages: list,
         )
     else:
         detector = KumikoDetector()
-    detection = detector.detect(pages, direction=direction, metadata=metadata)
+    detection = detector.detect(
+        pages, direction=direction, metadata=metadata, progress=progress
+    )
     panel_set = detection.panel_set
     report = {
         "schema": "panelforge.detection-report",
@@ -226,7 +241,17 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             warnings = list(cache_warnings)
         else:
             db.set_stage(job_id, "detecting", progress=0.15, message="detecting panels")
-            panel_set, report, warnings = _detect(settings, book, pages, book["direction"])
+
+            def page_progress(index: int, total: int, message: str) -> None:
+                fraction = index / max(total, 1)
+                db.set_stage(
+                    job_id, "detecting", progress=0.15 + 0.45 * fraction,
+                    message=message, event=False,
+                )
+
+            panel_set, report, warnings = _detect(
+                settings, book, pages, book["direction"], progress=page_progress
+            )
             detector_version = _detector_identity(settings)
             # Manual corrections are keyed to the source checksum and survive
             # every redetection and detector upgrade. Applying them here (not
@@ -242,7 +267,7 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             if overrides:
                 panel_set, override_warnings = apply_overrides(
                     panel_set, overrides, source_sha256=source_sha,
-                    margin=0.03,
+                    margin=_framing_margin(settings),
                 )
                 warnings.extend(override_warnings)
 
@@ -254,10 +279,13 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             "page_count": len(pages),
         }
         panel_set.book["title"] = book.get("title") or panel_set.book.get("title", "")
-        panel_set.reconcile(descriptors, direction=book["direction"])
-        panel_set.validate()
+        framing_margin = _framing_margin(settings)
+        panel_set.reconcile(
+            descriptors, direction=book["direction"], margin=framing_margin
+        )
         fallback_pages: list[int] = []
-        if settings.review_policy == "full-page":
+        review_policy = db.effective_review_policy(book, settings.review_policy)
+        if review_policy == "full-page":
             for page in panel_set.pages:
                 if page.review_required:
                     page.panels = []
@@ -269,9 +297,21 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
                     "safe full-page fallback applied to pages "
                     + ", ".join(str(n) for n in fallback_pages)
                 )
+        # Framing is a pure post-detection step: it uses the cached source
+        # rectangles and report text boxes, and never runs model inference.
+        # Automatic panels are re-framed; manual override viewports are kept.
+        report = dict(report or {})
+        report["framing"] = frame_panel_set(
+            panel_set,
+            pages=pages,
+            report=report,
+            policy=settings.framing,
+            legacy_margin=0.03,
+        )
+        reconcile_after_framing(panel_set, report["framing"])
+        panel_set.validate(margin=framing_margin)
         review_reasons = sorted({r for p in panel_set.pages for r in p.review_reasons})
         review_required = any(p.review_required for p in panel_set.pages)
-        report = dict(report or {})
         report.update({
             "schema": "panelforge.detection-report",
             "version": report.get("version", 1),
@@ -281,11 +321,12 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             "pages": len(pages),
             "panels": panel_set.panel_count(),
             "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
+            "review_policy": review_policy,
         })
         if db.cancel_requested(job_id):
             raise JobCancelled()
 
-        db.set_stage(job_id, "exporting", progress=0.25, message="building KFX")
+        db.set_stage(job_id, "exporting", progress=0.65, message="building KFX")
         kfx_path = workdir / "book.kfx"
         archive_meta = archive.default_metadata()
         title = book.get("title") or archive_meta.get("title") or book["relative_path"]
@@ -297,12 +338,13 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             language=archive_meta.get("language", "en"),
             description=archive_meta.get("description", ""),
             direction=book["direction"],
+            margin=framing_margin,
             cover_page=archive.cover_index(),
         )
         if db.cancel_requested(job_id):
             raise JobCancelled()
 
-        db.set_stage(job_id, "validating", progress=0.7, message="validating KFX")
+        db.set_stage(job_id, "validating", progress=0.85, message="validating KFX")
         validation = validate_kfx(kfx_path, panel_set)
         if not validation.ok:
             raise RuntimeError("KFX validation failed: " + "; ".join(validation.errors))
@@ -325,10 +367,8 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
         if _sha256(source) != source_sha:
             raise SourceChanged("source archive changed during processing")
 
-        db.set_stage(job_id, "publishing", progress=0.9, message="publishing")
-        publish_output = not (
-            review_required and settings.review_policy == "require"
-        )
+        db.set_stage(job_id, "publishing", progress=0.95, message="publishing")
+        publish_output = not (review_required and review_policy == "require")
         publication: Publication = publish(
             settings, db, book=book, job_id=job_id, kfx_path=kfx_path,
             panels_json=panel_set.to_json(), detection_report=report,

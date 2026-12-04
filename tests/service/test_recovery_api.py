@@ -5,6 +5,7 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from panelforge.service.api import create_app
@@ -74,6 +75,87 @@ def test_reuse_without_detection(env, monkeypatch):
     assert _process(env)["state"] in {"completed", "completed_with_warnings"}
 
 
+def test_settings_and_book_pages_render_framing_status(env):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    book = env.book()
+    client = _client(env, "secret")
+    headers = _basic("secret")
+    settings_page = client.get("/settings", headers=headers)
+    assert settings_page.status_code == 200
+    assert "Guided View framing" in settings_page.text
+    assert "Apply framing to existing books" in settings_page.text
+    book_page = client.get(f"/books/{book['id']}", headers=headers)
+    assert book_page.status_code == 200
+    assert "Guided View framing" in book_page.text
+    assert "adaptive" in book_page.text
+
+
+def test_bulk_reexport_requires_confirmation_and_uses_cached_detection(
+    env, monkeypatch
+):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    book = env.book()
+    client = _client(env, "secret")
+    headers = _basic("secret")
+    assert client.post("/api/books/reexport", headers=headers).status_code == 400
+
+    env.settings.framing = "legacy"
+    env.settings.save()
+    status = client.get(f"/api/books/{book['id']}", headers=headers).json()
+    assert status["framing"]["policy"] == "adaptive"
+    assert status["framing"]["outdated"] is True
+
+    response = client.post(
+        "/api/books/reexport", headers=headers, json={"confirm": True}
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["candidates"] == 1
+    assert payload["queued"] == 1
+    assert payload["forced_redetection"] is False
+
+    from panelforge.service import worker
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("bulk re-export must reuse cached detection")
+
+    monkeypatch.setattr(worker, "_detect", fail)
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    refreshed = client.get(f"/api/books/{book['id']}", headers=headers).json()
+    assert refreshed["framing"]["policy"] == "legacy"
+    assert refreshed["framing"]["outdated"] is False
+
+
+def test_framing_change_reuses_cached_detection(env, monkeypatch):
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+    book = env.db.get_book(env.book()["id"])
+    meta = env.settings.metadata_dir / book["metadata_relpath"]
+
+    env.settings.framing = "legacy"
+    env.settings.save()
+    from panelforge.service import worker
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("framing change must not rerun detection")
+
+    monkeypatch.setattr(worker, "_detect", fail)
+    assert _process(env)["state"] in {"completed", "completed_with_warnings"}
+
+    panels = json.loads((meta / "panels.json").read_text())
+    report = json.loads((meta / "report.json").read_text())
+    first = next(
+        panel
+        for page in panels["pages"]
+        for panel in page["panels"]
+        if not panel.get("manual_override")
+    )
+    assert report["framing"]["policy"] == "legacy"
+    assert report["framing"]["window_margin"] == pytest.approx(0.03)
+    assert first["viewport"] is not None
+    assert first["window"]["w"] <= 0.94 + 1e-6
+    assert first["window"]["w"] < 1.0
+
+
 def test_publication_reconcile_finalizes_staging(env):
     assert _process(env)["state"] in {"completed", "completed_with_warnings"}
     book = env.db.get_book(env.book()["id"])
@@ -104,7 +186,7 @@ def test_backup_and_reopen(env, tmp_path):
     destination = tmp_path / "backup.db"
     env.db.backup(destination)
     conn = Database(destination)
-    assert conn.migrate() == 1
+    assert conn.migrate() == 2
     assert conn.overview_counts()["books"] == 1
 
 

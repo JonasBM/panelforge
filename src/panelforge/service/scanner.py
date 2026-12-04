@@ -174,6 +174,9 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                                 continue
                             archive = open_archive(path)
                             meta = identify(archive, library, rel)
+                            meta["series"] = db.resolve_series_alias(
+                                library.id, meta.get("series")
+                            )
                             data = {
                                 "library_id": library.id,
                                 "relative_path": rel,

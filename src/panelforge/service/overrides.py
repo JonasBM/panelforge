@@ -99,10 +99,12 @@ def apply_overrides(panel_set: PanelSet, overrides: dict[str, Any] | None,
         mode = str(entry.get("mode", "panels"))
         if bool(entry.get("approved", False)):
             page.review_required = False
+            page.review_severity = "none"
             page.review_reasons = []
         if mode == "full-page":
             page.panels = []
             page.review_required = False
+            page.review_severity = "none"
             page.review_reasons = []
             edited += 1
             continue
@@ -148,11 +150,13 @@ def apply_overrides(panel_set: PanelSet, overrides: dict[str, Any] | None,
         for i, panel in enumerate(page.panels, start=1):
             panel.ordinal = i
         page.review_required = False
+        page.review_severity = "none"
         page.review_reasons = []
         edited += 1
     if overrides.get("book_approved"):
         for page in panel_set.pages:
             page.review_required = False
+            page.review_severity = "none"
             page.review_reasons = []
         edited += 1
     if edited:
