@@ -8,6 +8,7 @@ does not change its viewport decisions.
 | Field | Value |
 |---|---|
 | Repository | `https://github.com/JonasBM/panelforge` |
+| GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.4` |
 | Release tag | `v0.1.0-rc.4` |
 | Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.4` |
 | Latest image | `ghcr.io/jonasbm/panelforge:latest` |
