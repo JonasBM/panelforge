@@ -7,13 +7,13 @@ Date: 2026-12-04. Repository: `https://github.com/JonasBM/panelforge`.
 - **Cover fix (2026-12-03, device-confirmed):** PDOC thumbnail and Guided View
   passed; EBOK thumbnail failed. Production now uses PDOC with stable ASIN and
   `$214` thumbnail. Existing outputs are marked for re-export.
-- **Release (2026-12-04):** `v0.1.0-rc.5` is published as a GitHub pre-release
+- **Release (2026-12-04):** `v0.1.0-rc.6` is published as a GitHub pre-release
   and `ghcr.io/jonasbm/panelforge:latest`, digest
-  `sha256:fd2b5bd5944661c2ed4b8ba427de38a3a73db6ace04ea1c32dafe2840065777c`.
-  See [release-0.1.0-rc.5.md](release-0.1.0-rc.5.md). Not deployed to Unraid
+  `sha256:4ecfb4bb2e9f7dcb59963106065a922ecc73a0066497b72662ac54ab4b53ae79`.
+  See [release-0.1.0-rc.6.md](release-0.1.0-rc.6.md). Not deployed to Unraid
   or Community Applications.
-- **Previous release:** `v0.1.0-rc.4`, GitHub pre-release and GHCR image digest
-  `sha256:a2820ccf8505a59cb51e39ff093531dc5e1201e1e5ee67313c31676b98fac927`.
+- **Previous release:** `v0.1.0-rc.5`, digest
+  `sha256:fd2b5bd5944661c2ed4b8ba427de38a3a73db6ace04ea1c32dafe2840065777c`.
 
 - **Phase 1 is accepted.** Both synthetic PoC KFX files passed the physical
   Kindle acceptance tests (12th-gen Paperwhite Signature, firmware

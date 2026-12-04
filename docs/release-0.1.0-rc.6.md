@@ -1,18 +1,19 @@
 # PanelForge v0.1.0-rc.6 — persistent CWA integration
 
-Project version: `0.1.0rc6`. Status: **release candidate; publication details
-are filled in after the release workflow completes.** Not deployed to the
-production Unraid/CWA instance and not device-tested.
+Project version: `0.1.0rc6`. Status: **published as a GitHub pre-release and
+public GHCR image; not deployed to the production Unraid/CWA instance and not
+device-tested.**
 
 | Field | Value |
 |---|---|
 | Repository | `https://github.com/JonasBM/panelforge` |
-| GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.6` (pending) |
+| GitHub release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.6` |
 | Release tag | `v0.1.0-rc.6` |
-| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.6` (pending) |
-| Latest image | advanced only after the tagged build-test passes |
-| Source commit | pending |
-| Published digest | pending |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.6` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest; advanced after build-test passed) |
+| Commit SHA tag | `ghcr.io/jonasbm/panelforge:sha-50b2fa5` |
+| Source commit | `50b2fa5` |
+| Published digest | `sha256:4ecfb4bb2e9f7dcb59963106065a922ecc73a0066497b72662ac54ab4b53ae79` |
 | Previous recommended release | `v0.1.0-rc.5` |
 | Container port | `8080` |
 | Health endpoint | `GET /health` (public) |
@@ -124,6 +125,9 @@ is investigated but not implemented in RC6.
 - CWA outbox, plugin registry merge, sidecar/ingest, worker submission,
   receipt reconciliation and API confirmation tests
 - Real upstream CWA/Calibre development test as described above
+- Published image reports `panelforge 0.1.0rc6`, `opentelemetry-api 1.45.3` and
+  both CWA plugin assets; version, `latest` and commit tags share the published
+  digest
 
 ## 7. Remaining blockers
 

@@ -76,7 +76,7 @@ page per panel.
   `set_metadata OPF` → `add_format KFX` handoff; CWA remains separate and its
   database is never accessed. FMA Vol.06 pilot: 190 pages/908 panels, actual
   page-1 JPEG cover, author enriched, OPF/KFX valid. Published as
-  `v0.1.0-rc.5` (GHCR digest `sha256:fd2b5bd5…5777c`). See
+  `v0.1.0-rc.6` (GHCR digest `sha256:4ecfb4bb…ae79`). See
   `docs/metadata.md`, `docs/metadata-export.md`, `docs/calibre-cwa.md`.
 - **Persistent CWA integration (2026-12-04, local validation):** completed KFX
   is submitted through CWA's own ingest service; an OPF/cover sidecar store is
