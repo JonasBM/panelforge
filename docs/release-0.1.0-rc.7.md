@@ -1,8 +1,16 @@
 # PanelForge v0.1.0-rc.7 — automation and CWA review candidate
 
-Project version: `0.1.0rc7`. Status: **implementation review candidate. Not
-tagged, published, deployed or bulk-run.** This report is for independent
-review before RC7 publication.
+Project version: `0.1.0rc7`. Status: **published as a GitHub pre-release and
+public GHCR image; not deployed to Unraid and automatic conversion remains
+disabled by default.**
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.7` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.7` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Source commit | `4db2f9d` |
+| Published digest | `sha256:7df3c551ec9bd0e3ad3ca7217416f61106685c552bed00dc09204b930ac2e6fb` |
 
 ## 1. Storage consolidation
 
@@ -70,6 +78,7 @@ the same share.
   `scripts/build_cwa_assets.py`. Current asset SHA-256:
   metadata reader `8306fa0e9b364ede7c290165e62f85f3f458bb0e94758cc4fc745c55799c0e43`;
   adapter `5e7088312765d8b2143c0dd5b9cddcb6ff68e7f6e9849755bb08712328be5897`.
+  Both assets and `manifest.json` are attached to the GitHub release.
 - Handoff copies are made by writing a `.part` file, flushing it, verifying the
   SHA-256 and renaming it atomically. No hardlink is used.
 - The adapter delegates ordinary ebooks to the original CWA processor, validates
@@ -117,6 +126,10 @@ access to CWA configuration or its library.
 
 - **190 tests passed** (full pytest suite)
 - ruff clean
+- final local Docker image built; non-root doctor and manual-panel conversion
+  passed with the consolidated `/panelforge/Books` path
+- version and `latest` images share digest
+  `sha256:7df3c551ec9bd0e3ad3ca7217416f61106685c552bed00dc09204b930ac2e6fb`
 - real CWA/Calibre acceptance in isolated containers
 - no production deployment, no bulk conversion, no CWA configuration change
 
