@@ -5,26 +5,46 @@
 <p class="muted">Read-only preview. Nothing is queued until you select items and confirm. Volume archives are preferred; overlapping chapter files are suppressed. Missing or ambiguous membership is never guessed.</p>
 <table class="kv">
   <tr><th>Items</th><td>{{ plan["counts"]["items"] }}</td></tr>
+  <tr><th>Ready</th><td>{{ plan["counts"]["ready"] }}</td></tr>
+  <tr><th>Incomplete / ambiguous</th><td>{{ plan["counts"]["incomplete"] }}</td></tr>
   <tr><th>Volume archives</th><td>{{ plan["counts"]["volumes"] }}</td></tr>
   <tr><th>Virtual volumes</th><td>{{ plan["counts"]["virtual_volumes"] }}</td></tr>
   <tr><th>Chapters</th><td>{{ plan["counts"]["chapters"] }}</td></tr>
   <tr><th>Specials</th><td>{{ plan["counts"]["specials"] }}</td></tr>
   <tr><th>Ambiguous</th><td>{{ plan["counts"]["ambiguous"] }}</td></tr>
 </table>
+<form method="get" action="/plan">
+  <p><label>Series
+  <select name="series">
+    <option value="">All series</option>
+    {% for option in series_options %}
+    <option value="{{ option }}" {{ 'selected' if option == selected_series else '' }}>{{ option }}</option>
+    {% endfor %}
+  </select></label>
+  <label>Status
+  <select name="status">
+    <option value="">All statuses</option>
+    <option value="ready" {{ 'selected' if selected_status == 'ready' else '' }}>Ready to convert</option>
+    <option value="incomplete" {{ 'selected' if selected_status == 'incomplete' else '' }}>Incomplete / unavailable</option>
+    <option value="ambiguous" {{ 'selected' if selected_status == 'ambiguous' else '' }}>Ambiguous</option>
+  </select></label>
+  <button type="submit">Filter</button></p>
+</form>
+<p class="muted">Showing {{ shown_items }} of {{ plan["counts"]["items"] }} items. Only ready items have a queue checkbox.</p>
 <form method="post" action="/ui/plan/queue">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
 <table>
-<thead><tr><th>Select</th><th>Kind</th><th>Series</th><th>Volume / chapter</th><th>Sources</th><th>Pages</th><th>Complete</th><th>Reasons</th></tr></thead>
+<thead><tr><th>Select</th><th>Status</th><th>Kind</th><th>Series</th><th>Volume / chapter</th><th>Sources</th><th>Pages</th><th>Reasons</th></tr></thead>
 <tbody>
 {% for item in plan["items"] %}
 <tr>
-  <td><input type="checkbox" name="logical_id" value="{{ item["logical_id"] }}"></td>
+  <td>{% if item["ready"] %}<input type="checkbox" name="logical_id" value="{{ item["logical_id"] }}">{% else %}<span class="muted small">not ready</span>{% endif %}</td>
+  <td>{{ item["status_label"] }}{% if item["ambiguous"] %} / ambiguous{% endif %}</td>
   <td>{{ item["kind"] }}</td>
   <td>{{ item["series"] }}{% if item["edition"] %} [{{ item["edition"] }}]{% endif %}{% if item["language"] %} [{{ item["language"] }}]{% endif %}</td>
   <td>{{ item["volume"] or item["chapter"] }}</td>
   <td class="small">{% for source in item["sources"] %}<div class="mono">{{ source["relative_path"] }}</div>{% endfor %}</td>
   <td>{{ item["page_count"] }}</td>
-  <td>{{ 'yes' if item["complete"] else 'unknown/incomplete' }}</td>
   <td class="small">{{ item["reasons"]|join('; ') }}{% if item["ambiguous"] %}ambiguous{% endif %}</td>
 </tr>
 {% endfor %}

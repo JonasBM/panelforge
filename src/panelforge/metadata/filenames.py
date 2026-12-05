@@ -25,8 +25,8 @@ _COMBINED_RE = re.compile(
     re.IGNORECASE,
 )
 _SPECIAL_RE = re.compile(
-    r"(?<![\w])(?P<label>one[- ]?shot|side story|prologue|epilogue|afterword|"
-    r"gaiden|interlude|extra|special|omake|bonus|ex|sp)\b"
+    r"(?<![\w])(?P<label>special edition(?: booklet)?|one[- ]?shot|side story|"
+    r"prologue|epilogue|afterword|gaiden|interlude|extra|special|omake|bonus|ex|sp)\b"
     r"(?:\s*(?P<number>\d+(?:\.\d+)?))?",
     re.IGNORECASE,
 )
@@ -75,6 +75,15 @@ def _strip_known_tokens(stem: str) -> str:
 def _clean_series(value: str, parent: str) -> str:
     value = _BRACKET_TAG_RE.sub("", value or "").strip(" -–—~,.;:")
     value = re.sub(r"\s+", " ", value)
+    # Some releases repeat the series before a volume/special token
+    # ("Series - Series v06.5 - ..."). Collapse only consecutive duplicates;
+    # distinct subtitles are preserved.
+    parts = [part.strip() for part in _SEPARATOR_RE.split(value) if part.strip()]
+    collapsed: list[str] = []
+    for part in parts:
+        if not collapsed or part.casefold() != collapsed[-1].casefold():
+            collapsed.append(part)
+    value = " - ".join(collapsed)
     if value and value.casefold() not in GENERIC_FOLDERS:
         return value
     parent = (parent or "").strip()

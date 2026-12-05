@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
+from decimal import ROUND_FLOOR, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from ..metadata.filenames import normalize_series_key
 from ..service.db import Database
 from ..service.settings import ServiceSettings
-from .identity import LogicalIdentity, normalize_key, source_revision_id
+from .identity import (
+    LogicalIdentity,
+    canonical_chapter,
+    canonical_volume,
+    normalize_key,
+    source_revision_id,
+)
+from .mangarr import MangarrData
 
 
 @dataclass
@@ -43,6 +51,22 @@ class PlanSource:
         }
 
 
+STATUS_LABELS = {
+    "physical": "physical volume",
+    "special": "special",
+    "chapter_first": "chapter (chapter-first)",
+    "ambiguous_volume": "ambiguous volume",
+    "provider_unavailable": "provider unavailable",
+    "auth_failed": "authentication failed",
+    "series_unmatched": "series unmatched",
+    "membership_unavailable": "membership unavailable",
+    "open_volume": "open / incomplete volume",
+    "incomplete": "missing chapters",
+    "overlap_unresolved": "overlap unresolved",
+    "complete": "complete",
+}
+
+
 @dataclass
 class PlanItem:
     identity: LogicalIdentity
@@ -52,6 +76,8 @@ class PlanItem:
     direction: str = "rtl"
     complete: bool = True
     ambiguous: bool = False
+    ready: bool = True
+    membership_status: str = "physical"
     suppressed_source_ids: list[int] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     alternate_editions: list[str] = field(default_factory=list)
@@ -80,6 +106,11 @@ class PlanItem:
             "page_count": self.page_count,
             "complete": self.complete,
             "ambiguous": self.ambiguous,
+            "ready": self.ready,
+            "membership_status": self.membership_status,
+            "status_label": STATUS_LABELS.get(
+                self.membership_status, self.membership_status.replace("_", " ")
+            ),
             "reasons": list(self.reasons),
             "alternate_editions": list(self.alternate_editions),
             "suppressed_source_ids": list(self.suppressed_source_ids),
@@ -101,6 +132,8 @@ class Plan:
             "chapters": 0,
             "specials": 0,
             "ambiguous": 0,
+            "ready": 0,
+            "incomplete": 0,
         }
         for item in self.items:
             if item.kind in {"virtual_volume", "volume", "chapter", "special"}:
@@ -108,6 +141,10 @@ class Plan:
                 counts[key] += 1
             if item.ambiguous:
                 counts["ambiguous"] += 1
+            if item.ready:
+                counts["ready"] += 1
+            else:
+                counts["incomplete"] += 1
         return {
             "schema": "panelforge.plan",
             "version": 1,
@@ -126,6 +163,9 @@ class _Entry:
     edition: str
     publication_type: str
     is_special: bool
+    mangarr_series_id: str = ""
+    anilist_id: str = ""
+    mangaupdates_id: str = ""
 
 
 def _metadata_value(metadata: dict[str, Any] | None, name: str, default: Any = "") -> Any:
@@ -153,71 +193,104 @@ def _safe_component(value: str, fallback: str = "Unknown") -> str:
     return text or fallback
 
 
-def _chapter_volume_map(mangarr: dict[str, Any] | None, series: str) -> dict[str, str]:
-    if not mangarr:
-        return {}
-    detail = mangarr.get(normalize_series_key(series)) or mangarr.get(series)
+def _chapter_volume_map(detail: dict[str, Any] | None) -> dict[str, str]:
     if not isinstance(detail, dict):
         return {}
     result: dict[str, str] = {}
     for item in detail.get("chapters") or []:
-        number = str(item.get("number") or "")
-        volume = str(item.get("volume") or "")
+        number = canonical_chapter(str(item.get("number") or ""))
+        volume = canonical_volume(str(item.get("volume") or ""))
         if number and volume:
-            result[normalize_key(number)] = volume
+            result[number] = volume
     return result
 
 
-def _mangarr_volume_chapters(mangarr: dict[str, Any] | None, series: str) -> dict[str, set[str]]:
-    if not mangarr:
-        return {}
-    detail = mangarr.get(normalize_series_key(series)) or mangarr.get(series)
+def _mangarr_volume_chapters(detail: dict[str, Any] | None) -> dict[str, set[str]]:
     if not isinstance(detail, dict):
         return {}
     result: dict[str, set[str]] = {}
     for item in detail.get("chapters") or []:
-        volume = str(item.get("volume") or "")
-        number = str(item.get("number") or "")
+        volume = canonical_volume(str(item.get("volume") or ""))
+        number = canonical_chapter(str(item.get("number") or ""))
         if volume and number:
             result.setdefault(volume, set()).add(number)
     return result
+
+
+def _mangarr_chapter_titles(detail: dict[str, Any] | None) -> dict[str, str]:
+    if not isinstance(detail, dict):
+        return {}
+    result: dict[str, str] = {}
+    for item in detail.get("chapters") or []:
+        number = canonical_chapter(str(item.get("number") or ""))
+        title = normalize_key(str(item.get("title") or ""))
+        if number and title:
+            result[number] = title
+    return result
+
+
+def _provider_total_volumes(detail: dict[str, Any] | None) -> int | None:
+    if not isinstance(detail, dict):
+        return None
+    try:
+        return int(detail.get("total_volumes"))
+    except (TypeError, ValueError):
+        return None
 
 
 def build_plan(
     settings: ServiceSettings,
     db: Database,
     *,
-    mangarr_series: dict[str, Any] | None = None,
+    mangarr_series: MangarrData | None = None,
     chapter_first: set[str] | None = None,
 ) -> Plan:
     """Build a read-only plan; no source or queue state is changed."""
+    mangarr_data = mangarr_series or MangarrData()
     chapter_first = chapter_first or set()
     chapter_first_keys = {normalize_key(x) for x in chapter_first}
     entries: list[_Entry] = []
     for library in settings.libraries:
+        aliases = {
+            row["alias"]: row["canonical"]
+            for row in db.list_series_aliases(library.id)
+            if row.get("alias") and row.get("canonical")
+        }
+
+        def resolve_alias(value: str, mapping=aliases) -> str:
+            seen: set[str] = set()
+            current = value
+            while current and current not in seen and current in mapping:
+                seen.add(current)
+                current = str(mapping[current])
+            return current
+
         for book in db.list_plan_books(library_id=library.id, limit=1_000_000):
             raw_metadata = book.get("metadata_json")
             try:
                 metadata = json.loads(raw_metadata) if raw_metadata else {}
             except (TypeError, json.JSONDecodeError):
                 metadata = {}
-            series = str(book.get("series") or _metadata_value(metadata, "series") or "")
+            series = resolve_alias(
+                str(book.get("series") or _metadata_value(metadata, "series") or "")
+            )
             volume = str(book.get("volume") or _metadata_value(metadata, "volume") or "")
             chapter = str(book.get("chapter") or _metadata_value(metadata, "chapter") or "")
             chapter_kind = str(
                 metadata.get("chapter_kind") or ("special" if chapter and not chapter[:1].isdigit() else "none")
             )
             language = str(_metadata_value(metadata, "language", "") or "")
-            # Edition is intentionally conservative. Only an explicit edition
-            # marker in the path is used, never a guessed translation.
+            # Edition/type markers come from containing folders, never from
+            # arbitrary words in the archive name.
             path_parts = [part.casefold() for part in Path(book["relative_path"]).parts]
+            folder_parts = path_parts[:-1]
             edition = ""
-            for marker in ("official", "colored", "colour", "digital", "scanlation", "raw"):
-                if any(marker in part for part in path_parts):
+            for marker in ("official", "colored", "colour", "digital"):
+                if any(marker in part for part in folder_parts):
                     edition = marker
                     break
             publication_type = "light_novel" if any(
-                marker in path_parts for marker in ("novel", "light novel", "ln")
+                marker in folder_parts for marker in ("novel", "light novel", "ln")
             ) else "manga"
             source = PlanSource(
                 book_id=int(book["id"]),
@@ -236,6 +309,9 @@ def build_plan(
                 source=source, series=series, language=language, edition=edition,
                 publication_type=publication_type,
                 is_special=chapter_kind in {"special", "range"},
+                mangarr_series_id=str(book.get("mangarr_series_id") or ""),
+                anilist_id=str(book.get("anilist_id") or ""),
+                mangaupdates_id=str(book.get("mangaupdates_id") or ""),
             ))
 
     plan = Plan()
@@ -246,14 +322,29 @@ def build_plan(
     for group in groups.values():
         series = group[0].series
         chapter_first_policy = normalize_key(series) in chapter_first_keys
-        chapter_volumes = _chapter_volume_map(mangarr_series, series)
+        mangarr_detail = None
+        for entry in group:
+            mangarr_detail = mangarr_data.for_external_ids(
+                entry.mangarr_series_id, entry.anilist_id, entry.mangaupdates_id
+            )
+            if mangarr_detail is not None:
+                break
+        if mangarr_detail is not None:
+            mangarr_state = "matched"
+        else:
+            mangarr_detail, mangarr_state = mangarr_data.for_series(series)
+        chapter_volumes = _chapter_volume_map(mangarr_detail)
+        chapter_titles = _mangarr_chapter_titles(mangarr_detail)
+        total_volumes = _provider_total_volumes(mangarr_detail)
         volume_archives: dict[str, list[_Entry]] = {}
         chapters: list[_Entry] = []
         for entry in group:
             if entry.source.chapter:
                 chapters.append(entry)
             elif entry.source.volume:
-                volume_archives.setdefault(entry.source.volume, []).append(entry)
+                volume_archives.setdefault(
+                    canonical_volume(entry.source.volume), []
+                ).append(entry)
             else:
                 plan.unknown.append({
                     "source": entry.source.to_dict(),
@@ -263,8 +354,8 @@ def build_plan(
         mapped_by_book: dict[int, str] = {}
         chapters_by_mapped_volume: dict[str, list[_Entry]] = {}
         for chapter in chapters:
-            mapped = chapter.source.volume or chapter_volumes.get(
-                normalize_key(chapter.source.chapter), ""
+            mapped = canonical_volume(chapter.source.volume) or chapter_volumes.get(
+                canonical_chapter(chapter.source.chapter), ""
             )
             mapped_by_book[chapter.source.book_id] = mapped
             if mapped:
@@ -295,19 +386,21 @@ def build_plan(
         for volume, entry in selected_volumes.items():
             identity = LogicalIdentity(
                 series=series, edition=entry.edition, language=entry.language,
-                publication_type=entry.publication_type, volume=volume,
+                publication_type=entry.publication_type,
+                volume=entry.source.volume or volume,
             )
             plan.items.append(PlanItem(
                 identity=identity, kind="volume", sources=[entry.source],
-                title=entry.source.title or f"{series} Vol. {volume}",
+                title=entry.source.title or f"{series} Vol. {entry.source.volume or volume}",
                 direction=entry.source.direction,
+                membership_status="physical",
                 alternate_editions=[c.source.relative_path for c in volume_archives[volume][1:]],
             ))
             for chapter in chapters_by_mapped_volume.get(volume, []):
                 suppressed_ids.add(chapter.source.book_id)
                 plan.suppressed.append({
                     "source": chapter.source.to_dict(),
-                    "reason": f"overlaps existing volume archive {volume}",
+                    "reason": f"overlaps existing physical volume {entry.source.volume or volume}",
                     "logical_id": identity.logical_id,
                 })
 
@@ -319,13 +412,16 @@ def build_plan(
             if chapter.is_special:
                 identity = LogicalIdentity(
                     series=series, edition=chapter.edition, language=chapter.language,
-                    publication_type=chapter.publication_type, chapter=chapter.source.chapter,
+                    publication_type=chapter.publication_type,
+                    volume=chapter.source.volume,
+                    chapter=chapter.source.chapter,
                     chapter_kind=chapter.source.chapter_kind or "special",
                 )
                 plan.items.append(PlanItem(
                     identity=identity, kind="special", sources=[chapter.source],
                     title=chapter.source.title or f"{series} {chapter.source.chapter}",
                     direction=chapter.source.direction,
+                    membership_status="special",
                 ))
             elif chapter_first_policy:
                 plan.items.append(PlanItem(
@@ -338,6 +434,7 @@ def build_plan(
                     kind="chapter", sources=[chapter.source],
                     title=chapter.source.title or f"{series} {chapter.source.chapter}",
                     direction=chapter.source.direction,
+                    membership_status="chapter_first",
                 ))
             elif mapped:
                 chapters_by_volume.setdefault(mapped, []).append(chapter)
@@ -353,41 +450,108 @@ def build_plan(
                     title=chapter.source.title or f"{series} {chapter.source.chapter}",
                     direction=chapter.source.direction,
                     ambiguous=True,
+                    ready=False,
+                    membership_status="ambiguous_volume",
                     reasons=["volume assignment unknown"],
                 ))
 
-        expected = _mangarr_volume_chapters(mangarr_series, series)
-        for volume, members in sorted(chapters_by_volume.items(), key=lambda item: item[0]):
+        expected = _mangarr_volume_chapters(mangarr_detail)
+        for volume, members in sorted(
+            chapters_by_volume.items(), key=lambda item: _volume_sort_key(item[0])
+        ):
             members.sort(key=lambda e: _chapter_sort(e.source.chapter))
-            source_ids = [e.source.book_id for e in members]
-            suppressed_ids.update(source_ids)
+            selected, alternates, overlap_reasons = _resolve_split_overlaps(
+                members, expected.get(volume, set()), chapter_titles
+            )
+            if not selected:
+                selected = members
+                alternates = []
+            available = {
+                canonical_chapter(entry.source.chapter) for entry in members
+            }
+            display_volume = next(
+                (entry.source.volume for entry in members if entry.source.volume),
+                volume,
+            )
             identity = LogicalIdentity(
-                series=series, edition=members[0].edition, language=members[0].language,
-                publication_type=members[0].publication_type, volume=volume,
+                series=series, edition=selected[0].edition, language=selected[0].language,
+                publication_type=selected[0].publication_type, volume=display_volume,
             )
             known = expected.get(volume)
-            present = {e.source.chapter for e in members}
-            complete = bool(known) and known.issubset(present) if known else False
-            reasons = []
-            if not known:
-                reasons.append("Mangarr volume chapter list unavailable; completeness unknown")
-            elif not known.issubset(present):
-                reasons.append("missing chapters: " + ", ".join(sorted(known - present)))
-            if len(members) < 2:
+            reasons: list[str] = []
+            if mangarr_state != "matched":
+                if mangarr_state == "auth_failed":
+                    status = "auth_failed"
+                    reasons.append("Mangarr authentication failed")
+                elif mangarr_state == "series_unmatched":
+                    status = "series_unmatched"
+                    reasons.append("series not matched in Mangarr")
+                elif mangarr_state == "membership_unavailable":
+                    status = "membership_unavailable"
+                    reasons.append("Mangarr series detail or chapter membership is unavailable")
+                else:
+                    status = "provider_unavailable"
+                    reasons.append("Mangarr provider unavailable")
+            elif not known:
+                status = "membership_unavailable"
+                reasons.append(
+                    f"Mangarr has no chapter membership for volume {display_volume}"
+                )
+            elif (total_volumes is not None
+                  and _volume_number(volume) is not None
+                  and _volume_number(volume) > total_volumes):
+                status = "open_volume"
+                reasons.append(
+                    f"volume {display_volume} is beyond Mangarr's published total "
+                    f"({total_volumes}); coverage is open/incomplete"
+                )
+            elif not known.issubset(available):
+                status = "incomplete"
+                reasons.append(
+                    "missing chapters: "
+                    + ", ".join(sorted(known - available, key=_chapter_sort))
+                )
+            else:
+                status = "complete"
+            if overlap_reasons:
+                status = "overlap_unresolved"
+                reasons.extend(overlap_reasons)
+            if len(selected) < 2:
                 reasons.append("virtual volume has fewer than two chapters")
+                if status == "complete":
+                    status = "incomplete"
+            ready = status == "complete"
+
+            source_ids = [e.source.book_id for e in members]
+            alternate_ids = {e.source.book_id for e in alternates}
+            for entry in members:
+                if entry.source.book_id in alternate_ids:
+                    plan.suppressed.append({
+                        "source": entry.source.to_dict(),
+                        "reason": (
+                            f"alternate split of chapter content in virtual volume "
+                            f"{display_volume}"
+                        ),
+                        "logical_id": identity.logical_id,
+                    })
+                else:
+                    plan.suppressed.append({
+                        "source": entry.source.to_dict(),
+                        "reason": f"assembled into virtual volume {display_volume}",
+                        "logical_id": identity.logical_id,
+                    })
             plan.items.append(PlanItem(
-                identity=identity, kind="virtual_volume", sources=[e.source for e in members],
-                title=f"{series} Vol. {volume}", complete=complete,
-                direction=members[0].source.direction,
+                identity=identity, kind="virtual_volume",
+                sources=[e.source for e in selected],
+                title=f"{series} Vol. {display_volume}",
+                complete=status == "complete",
+                ready=ready,
+                membership_status=status,
+                direction=selected[0].source.direction,
                 reasons=reasons,
                 suppressed_source_ids=source_ids,
             ))
-            for entry in members:
-                plan.suppressed.append({
-                    "source": entry.source.to_dict(),
-                    "reason": f"assembled into virtual volume {volume}",
-                    "logical_id": identity.logical_id,
-                })
+            suppressed_ids.update(source_ids)
 
     # A complete volume archive suppresses all chapters mapped to its volume,
     # even when chapter metadata was unavailable.
@@ -405,16 +569,108 @@ def build_plan(
     return plan
 
 
-def _chapter_sort(value: str) -> tuple:
-    import re
-    parts = re.split(r"(\d+(?:\.\d+)?)", value or "")
-    result = []
-    for part in parts:
+def _volume_number(value: str) -> Decimal | None:
+    try:
+        return Decimal(canonical_volume(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _volume_sort_key(value: str) -> tuple[int, Any]:
+    number = _volume_number(value)
+    return (0, number) if number is not None else (1, normalize_key(value))
+
+
+def _split_title_matches(base: str, full_title: str, part_title: str) -> bool:
+    if not part_title:
+        return False
+    if full_title and full_title in part_title:
+        return True
+    return bool(re.search(
+        rf"\bchapter\s*{re.escape(base)}\s*[-–]\s*[12]\b", part_title
+    ))
+
+
+def _resolve_split_overlaps(
+    members: list[_Entry],
+    expected: set[str],
+    provider_titles: dict[str, str],
+) -> tuple[list[_Entry], list[_Entry], list[str]]:
+    """Choose between full chapters and decimal split archives.
+
+    Provider membership and titles are primary evidence; page counts from the
+    source index provide corroboration when the provider lists both forms.
+    Decimal numbering alone never suppresses a source.
+    """
+    full_by_base: dict[str, _Entry] = {}
+    parts_by_base: dict[str, list[_Entry]] = {}
+    for entry in members:
+        chapter = canonical_chapter(entry.source.chapter)
         try:
-            result.append(float(part))
-        except ValueError:
-            result.append(part.casefold())
-    return tuple(result)
+            number = Decimal(chapter)
+        except (InvalidOperation, ValueError):
+            continue
+        if number == number.to_integral_value():
+            full_by_base[chapter] = entry
+        else:
+            base = format(number.to_integral_value(rounding=ROUND_FLOOR), "f")
+            parts_by_base.setdefault(base, []).append(entry)
+
+    dropped: set[int] = set()
+    unresolved: list[str] = []
+    for base, full in full_by_base.items():
+        parts = parts_by_base.get(base)
+        if not parts:
+            continue
+        full_key = canonical_chapter(full.source.chapter)
+        part_keys = [canonical_chapter(part.source.chapter) for part in parts]
+        expected_f = full_key in expected if expected else False
+        expected_p = bool(expected) and all(key in expected for key in part_keys)
+        full_title = provider_titles.get(full_key) or normalize_key(full.source.title)
+        part_titles = [
+            provider_titles.get(key) or normalize_key(part.source.title)
+            for key, part in zip(part_keys, parts)
+        ]
+        same_title = bool(
+            full_title and all(title and title == full_title for title in part_titles)
+        )
+        split_titles = bool(
+            full_title
+            and all(_split_title_matches(base, full_title, title)
+                    for title in part_titles)
+        )
+        page_sum = sum(part.source.page_count for part in parts)
+        page_match = (
+            full.source.page_count > 0
+            and page_sum > 0
+            and abs(full.source.page_count - page_sum)
+            <= max(2, int(0.1 * max(full.source.page_count, page_sum)))
+        )
+        if expected and expected_f and not expected_p:
+            dropped.update(part.source.book_id for part in parts)
+        elif expected and expected_p and not expected_f:
+            dropped.add(full.source.book_id)
+        elif same_title or split_titles or (
+            page_match and (expected_f or expected_p or not expected)
+        ):
+            dropped.update(part.source.book_id for part in parts)
+        else:
+            unresolved.append(
+                f"full chapter {full.source.chapter} and decimal chapters "
+                f"{', '.join(part.source.chapter for part in parts)} overlap "
+                "without reliable identity evidence"
+            )
+    selected = [entry for entry in members if entry.source.book_id not in dropped]
+    alternates = [entry for entry in members if entry.source.book_id in dropped]
+    return selected, alternates, unresolved
+
+
+def _chapter_sort(value: str) -> tuple:
+    text = canonical_chapter(value)
+    try:
+        return (0, Decimal(text))
+    except (InvalidOperation, ValueError):
+        return (1, normalize_key(value))
 
 
 def commit_plan(

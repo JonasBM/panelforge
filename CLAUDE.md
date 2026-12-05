@@ -14,6 +14,19 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC12 canonical planning (2026-12-05):** numeric volume/chapter identities
+  use exact decimal canonicalization while display strings remain separate.
+  Planner grouping, suppression, sorting and logical IDs are canonical, so
+  physical/virtual duplicates cannot coexist. Mangarr membership returns
+  explicit provider/auth/series/membership/missing/open/overlap/complete states;
+  HxH 391–400 requires complete Mangarr membership for volume 38. Full chapters
+  and decimal splits are resolved with provider titles/membership and page-count
+  evidence, with unresolved sources retained and not queueable. Series aliases
+  and verified provider IDs are applied; the special-edition booklet keeps its
+  parent series. Planner pages expose ready/status filters and only ready items
+  can be queued. A 2,621-book plan renders in ~72 ms. See decision 0021 and
+  `docs/release-0.1.0-rc.12.md`.
+
 - **RC11 planner/credentials (2026-12-05):** fixed `/plan` HTML 500 caused by
   Jinja resolving `plan.items` to the dict method; plan templates use explicit
   key access, and authenticated page-render tests cover empty/populated/

@@ -44,6 +44,19 @@ def test_decimal_and_special_tokens_are_preserved():
     assert special.special
 
 
+def test_repeated_series_prefix_and_special_booklet_keep_parent_series():
+    parsed = parse_filename(
+        "Daemons of the Shadow Realm - Daemons of the Shadow Realm "
+        "v06.5 - Special Edition Booklet (raw) (Oakii)",
+        "Daemons of the Shadow Realm",
+    )
+    assert parsed.series == "Daemons of the Shadow Realm"
+    assert parsed.volume == "06.5"
+    assert parsed.chapter == "Special Edition Booklet"
+    assert parsed.chapter_kind == "special"
+    assert parsed.special
+
+
 def test_absent_comicinfo_is_not_reported_as_comicinfo_provenance():
     merged = merge_metadata(
         comicinfo=None,

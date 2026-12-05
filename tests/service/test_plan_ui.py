@@ -80,3 +80,35 @@ def test_plan_page_renders_physical_virtual_suppressed_and_ambiguous(env):
         assert "volume assignment unknown" in html
         assert 'name="logical_id"' in html
         assert "ambig" in html.casefold()
+
+        ambiguous = client.get("/plan?status=ambiguous")
+        assert ambiguous.status_code == 200
+        assert "Ambig" in ambiguous.text
+        assert "Volume / chapter" in ambiguous.text
+
+        filtered = client.get("/plan?series=Virtual")
+        assert filtered.status_code == 200
+        assert "Virtual" in filtered.text
+        assert 'value="Virtual" selected' in filtered.text
+
+        plan_json = client.get("/api/plan").json()
+        blocked = next(
+            item for item in plan_json["items"]
+            if item["series"] == "Ambig" and not item["ready"]
+        )
+        queue = client.post(
+            "/ui/plan/queue",
+            data={
+                "confirm": "on",
+                "logical_id": blocked["logical_id"],
+            },
+            follow_redirects=False,
+        )
+        assert queue.status_code == 303
+        assert "plan+selection+not+ready" in queue.headers["location"]
+
+        api_queue = client.post("/api/plan/queue", json={
+            "confirm": True,
+            "logical_ids": [blocked["logical_id"]],
+        })
+        assert api_queue.status_code == 400

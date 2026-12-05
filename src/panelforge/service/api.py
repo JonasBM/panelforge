@@ -1462,9 +1462,18 @@ def create_app(
 
     def build_current_plan():
         series = set(db.list_series_names())
+        aliases = {
+            row["alias"]: row["canonical"]
+            for row in db.list_series_aliases()
+            if row.get("alias") and row.get("canonical")
+        }
         return build_plan(
             ctx.settings, db,
-            mangarr_series=load_series_details(ctx.settings, db, series),
+            mangarr_series=load_series_details(
+                ctx.settings, db, series,
+                provider_ids=db.list_series_provider_ids(),
+                series_aliases=aliases,
+            ),
         )
 
     @app.get("/api/plan", dependencies=[Depends(_require_read)])
@@ -1480,6 +1489,12 @@ def create_app(
         if not selected:
             raise HTTPException(400, "logical_ids must contain at least one item")
         plan = build_current_plan()
+        ready = {item.logical_id for item in plan.items if item.ready}
+        if any(logical_id not in ready for logical_id in selected):
+            raise HTTPException(
+                400,
+                "selected items are incomplete or ambiguous and cannot be queued",
+            )
         book_ids = commit_plan(ctx.settings, db, plan, selected)
         queued = 0
         for book_id in book_ids:
@@ -1493,9 +1508,33 @@ def create_app(
                 "logical_ids": selected}
 
     @app.get("/plan", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
-    def ui_plan(request: Request) -> HTMLResponse:
+    def ui_plan(request: Request, series: str | None = None,
+                status: str | None = None) -> HTMLResponse:
         plan = build_current_plan()
-        return render(request, "plan.html", "plan", plan=plan.to_dict())
+        payload = plan.to_dict()
+        series_options = sorted({
+            str(item.get("series") or "") for item in payload["items"]
+            if item.get("series")
+        }, key=str.casefold)
+        items = payload["items"]
+        if series:
+            items = [item for item in items if item.get("series") == series]
+        if status in {"ready", "incomplete", "ambiguous"}:
+            if status == "ready":
+                items = [item for item in items if item.get("ready")]
+            elif status == "ambiguous":
+                items = [item for item in items if item.get("ambiguous")]
+            else:
+                items = [
+                    item for item in items
+                    if not item.get("ready") and not item.get("ambiguous")
+                ]
+        payload["items"] = items
+        return render(
+            request, "plan.html", "plan", plan=payload,
+            series_options=series_options, selected_series=series or "",
+            selected_status=status or "", shown_items=len(items),
+        )
 
     @app.post("/ui/plan/queue", dependencies=[Depends(_require_write)])
     async def ui_plan_queue(request: Request) -> RedirectResponse:
@@ -1504,6 +1543,9 @@ def create_app(
         if str(form.get("confirm", "")) != "on" or not selected:
             return redirect(request, "/plan", "plan+selection+confirmation+required")
         plan = build_current_plan()
+        ready = {item.logical_id for item in plan.items if item.ready}
+        if any(logical_id not in ready for logical_id in selected):
+            return redirect(request, "/plan", "plan+selection+not+ready")
         book_ids = commit_plan(ctx.settings, db, plan, selected)
         queued = 0
         for book_id in book_ids:

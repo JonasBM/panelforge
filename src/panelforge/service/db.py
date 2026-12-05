@@ -446,6 +446,29 @@ class Database:
         finally:
             conn.close()
 
+    def list_series_provider_ids(self) -> dict[str, set[str]]:
+        """Verified provider IDs recorded per source series name."""
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT b.series, m.mangarr_series_id, m.anilist_id, "
+                "m.mangaupdates_id FROM books b "
+                "JOIN book_metadata m ON m.book_id=b.id "
+                "WHERE b.series IS NOT NULL AND b.series!=''"
+            ).fetchall()
+        finally:
+            conn.close()
+        result: dict[str, set[str]] = {}
+        for row in rows:
+            values = {
+                str(row[name]) for name in
+                ("mangarr_series_id", "anilist_id", "mangaupdates_id")
+                if row[name]
+            }
+            if values:
+                result.setdefault(str(row["series"]), set()).update(values)
+        return result
+
     def list_plan_books(self, *, library_id: str | None = None,
                         limit: int = 1_000_000) -> list[dict[str, Any]]:
         """Books plus logical kind and metadata needed by the planner.
@@ -463,7 +486,8 @@ class Database:
             rows = conn.execute(
                 "SELECT b.id, b.library_id, b.relative_path, b.source_sha256, "
                 "b.source_size, b.page_count, b.direction, b.series, b.volume, "
-                "b.chapter, b.title, m.metadata_json "
+                "b.chapter, b.title, m.metadata_json, m.mangarr_series_id, "
+                "m.anilist_id, m.mangaupdates_id "
                 "FROM books b "
                 "LEFT JOIN logical_books l ON l.book_id=b.id "
                 "LEFT JOIN book_metadata m ON m.book_id=b.id "

@@ -52,7 +52,9 @@ class MangarrClient:
             if isinstance(data, list):
                 cache.set("mangarr", "series-list", data, ttl_seconds=ttl_seconds)
                 return data
-        except MetadataHttpError:
+        except MetadataHttpError as exc:
+            if exc.status in {401, 403}:
+                raise
             if hit:
                 return list(hit[0])
             raise
@@ -69,7 +71,9 @@ class MangarrClient:
             if isinstance(data, dict):
                 cache.set("mangarr", key, data, ttl_seconds=ttl_seconds)
                 return data
-        except MetadataHttpError:
+        except MetadataHttpError as exc:
+            if exc.status in {401, 403}:
+                raise
             if hit and isinstance(hit[0], dict):
                 return hit[0]
             raise
