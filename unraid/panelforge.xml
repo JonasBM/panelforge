@@ -15,7 +15,7 @@ This template runs the persistent service (WebUI + API + scanner + queue + worke
 &#13;
 On first start, open the WebUI and create the administrator account using the one-time setup token stored in `/config/setup-token` (read it from the appdata share/console). Passwords are stored only as salted Argon2id hashes. Direct USB/MTP transfer of generated KFX is supported; Send to Kindle is not required.&#13;
 &#13;
-Measured use is under the 2 CPU / 4 GiB limits (22-page chapter detection: ~15.5 s, ~313 MiB peak; 19-page detection + KFX + validation: ~9.2 s). Optional ONNX/NCNN panel-model inference is CPU by default; Vulkan can use an optional /dev/dri render device when mapped in the WebUI. Do not assume cache-preferred shares are physically on SSD. PanelForge never modifies the source library.&#13;
+Optional ONNX/NCNN panel-model inference is CPU by default; Vulkan can use an optional /dev/dri render device when mapped in the WebUI. PanelForge never modifies the source library.&#13;
 &#13;
 Beta release: PDOC Guided View and the library cover thumbnail were confirmed on a Kindle Paperwhite Signature Edition 12th generation running firmware 5.20.2.0.1. Automatic detection remains review-gated by default; approve pages in the visual editor before publishing.</Overview>
   <Category>MediaApp:Books</Category>
@@ -23,7 +23,7 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge-icon.png</Icon>
-  <ExtraParams>--restart=unless-stopped --cpus=2 --memory=4g</ExtraParams>
+  <ExtraParams>--restart=unless-stopped --memory=4g</ExtraParams>
   <PostArgs/>
   <CPUset/>
   <DateInstalled/>
@@ -39,32 +39,32 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
           Description="Settings, SQLite database, logs and backups" Type="Path" Display="always"
           Required="true" Mask="false">/mnt/user/appdata/panelforge</Config>
 
-  <Config Name="Manga library (read-only)" Target="/input/manga" Default="/mnt/user/manga" Mode="ro"
+  <Config Name="Manga library (read-only)" Target="/input/manga" Default="" Mode="ro"
           Description="Source comic/manga library. Mounted read-only; PanelForge never modifies it."
-          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/manga</Config>
+          Type="Path" Display="always" Required="true" Mask="false"></Config>
 
-  <Config Name="PanelForge data" Target="/panelforge" Default="/mnt/user/BIBLIOTECA/PanelForge" Mode="rw"
-          Description="Persistent parent containing Books/ and Metadata/. Replaces separate output and metadata mounts."
-          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/BIBLIOTECA/PanelForge</Config>
+  <Config Name="PanelForge data" Target="/panelforge" Default="" Mode="rw"
+          Description="Persistent parent containing Books/ and Metadata/."
+          Type="Path" Display="always" Required="true" Mask="false"></Config>
 
-  <Config Name="CWA exchange" Target="/exchange" Default="/mnt/user/BIBLIOTECA/inbox/panelforge" Mode="rw"
-          Description="Restricted shared exchange mapped into CWA as /cwa-book-ingest/panelforge. Used only when the administrator installs the CWA adapter and metadata reader."
-          Type="Path" Display="advanced" Required="false" Mask="false">/mnt/user/BIBLIOTECA/inbox/panelforge</Config>
+  <Config Name="Temporary work" Target="/work" Default="" Mode="rw"
+          Description="Disposable job workspaces and intermediates; cleaned by retention."
+          Type="Path" Display="always" Required="true" Mask="false"></Config>
 
-  <Config Name="Work" Target="/work" Default="/mnt/user/appdata/panelforge/work" Mode="rw"
-          Description="Disposable job workspaces, downloads and intermediates; cleaned by retention"
-          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/panelforge/work</Config>
+  <Config Name="CWA exchange" Target="/exchange" Default="" Mode="rw"
+          Description="Optional restricted exchange mapped into Calibre-Web-Automated as /cwa-book-ingest/panelforge. Used only when the administrator installs the CWA adapter and metadata reader."
+          Type="Path" Display="advanced" Required="false" Mask="false"></Config>
 
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="Run as this UID (Unraid nobody = 99)"
           Type="Variable" Display="always" Required="true" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Run as this GID (Unraid users = 100)"
           Type="Variable" Display="always" Required="true" Mask="false">100</Config>
-  <Config Name="Timezone" Target="TZ" Default="America/Sao_Paulo" Mode="" Description="Container timezone"
-          Type="Variable" Display="always" Required="false" Mask="false">America/Sao_Paulo</Config>
+  <Config Name="Timezone" Target="TZ" Default="Etc/UTC" Mode="" Description="Container timezone"
+          Type="Variable" Display="always" Required="false" Mask="false">Etc/UTC</Config>
   <Config Name="Mangarr API key (secret)" Target="PANELFORGE_MANGARR_API_KEY" Default="" Mode=""
           Description="Optional runtime secret for the Mangarr API (X-Api-Key). Inject it here or with an external secret mechanism; PanelForge never persists or returns it. Configure the Mangarr URL and enrichment in Settings."
           Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
-  <Config Name="Optional AMD render device" Target="/dev/dri" Default="" Mode=""
+  <Config Name="Optional GPU device (Vulkan)" Target="/dev/dri" Default="" Mode=""
           Description="Optional /dev/dri render device for NCNN Vulkan. Leave empty for CPU-only operation; no privileged mode, ROCm or /dev/kfd."
           Type="Device" Display="advanced" Required="false" Mask="false"></Config>
 </Container>
