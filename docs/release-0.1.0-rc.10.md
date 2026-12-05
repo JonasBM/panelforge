@@ -1,9 +1,17 @@
 # PanelForge v0.1.0-rc.10 — clean configuration and authentication
 
-Project version: `0.1.0rc10`. Status: **implementation review candidate.** This
-release removes compatibility code for earlier pre-release implementations and
-keeps one current architecture. Conversion, detection, framing and Guided View
-are unchanged.
+Project version: `0.1.0rc10`. Status: **published as a GitHub pre-release and
+public GHCR image.** This release removes compatibility code for earlier
+pre-release implementations and keeps one current architecture. Conversion,
+detection, framing and Guided View are unchanged.
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.10` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.10` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Source commit | `8a6b7d4` |
+| Published digest | `sha256:2452344024b32bce4d4bda678b359f9aa521572fd4ddef8185a47c413766c46e` |
 
 ## 1. Removed pre-release compatibility
 
@@ -59,10 +67,21 @@ are unchanged.
   401, new login works, settings untouched.
 - Container recreation: administrator and settings persist; old sessions follow
   the epoch rules.
-- Final image built and exercised locally; release publication is recorded in
-  the release entry when complete.
+- Final image built; version and `latest` share digest
+  `sha256:2452344024b32bce4d4bda678b359f9aa521572fd4ddef8185a47c413766c46e`
+  after the release build-test passed.
 
-## 6. Not changed
+## 6. CWA assets
+
+The metadata reader is unchanged; the adapter no longer falls back to the
+source-derived identifier. Both are attached to the release:
+
+| Asset | SHA-256 |
+|---|---|
+| `PanelForgeMetadataReader-1.0.0.zip` | `8306fa0e9b364ede7c290165e62f85f3f458bb0e94758cc4fc745c55799c0e43` |
+| `panelforge_cwa_adapter-1.0.0.py` | `5f7de709e58beb212cdb2e636f4461561b6c63faa22bfba0134d3d9ef4aebcde` |
+
+## 7. Not changed
 
 - Detection, framing, KFX/Guided View structures and CWA exchange protocol.
 - Planner, metadata, storage contract and database schema integrity.

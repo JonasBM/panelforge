@@ -8,8 +8,9 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
   code (setup-token cleanup, auth epoch fallbacks, legacy auth token,
   environment seeding, storage-layout migration, RC6 CWA settings and the CWA
   source-ID fallback). Authentication is session-only; settings come from
-  defaults or `/config/settings.json`. See decision 0019 and
-  `docs/release-0.1.0-rc.10.md`.
+  defaults or `/config/settings.json`. Published as `v0.1.0-rc.10` (GHCR digest
+  `sha256:2452344024b32bce4d4bda678b359f9aa521572fd4ddef8185a47c413766c46e`).
+  See decision 0019 and `docs/release-0.1.0-rc.10.md`.
 
 - **RC9 tokenless authentication (2026-12-05):** first-run setup displays
   automatically with no setup token; account creation is atomic and disabled

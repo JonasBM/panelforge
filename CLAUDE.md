@@ -20,8 +20,10 @@ page per panel.
   migration, RC6 CWA settings handling and the CWA source-identifier fallback.
   Authentication is session-only; settings come from defaults or
   `/config/settings.json`; `PANELFORGE_CONFIG` and the Mangarr API key secret
-  remain. SQLite migrations and publication recovery are retained. See decision
-  0019 and `docs/release-0.1.0-rc.10.md`.
+  remain. SQLite migrations and publication recovery are retained. Published
+  as `v0.1.0-rc.10` (GHCR digest
+  `sha256:2452344024b32bce4d4bda678b359f9aa521572fd4ddef8185a47c413766c46e`).
+  See decision 0019 and `docs/release-0.1.0-rc.10.md`.
 
 - **RC9 tokenless setup (2026-12-05):** first-run setup is shown automatically
   when no administrator exists and requires only username/password/confirmation.
