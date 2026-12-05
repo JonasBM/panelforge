@@ -23,8 +23,10 @@ page per panel.
   `/config/settings.json` and edited in the WebUI. Legacy environment variables
   seed only a brand-new installation and never override saved settings.
   `PANELFORGE_AUTH_TOKEN`, `PANELFORGE_MANGARR_API_KEY` and
-  `PANELFORGE_SETUP_TOKEN` remain runtime-injected secrets. See
-  `docs/configuration.md` and decision 0017.
+  `PANELFORGE_SETUP_TOKEN` remain runtime-injected secrets. Published as
+  `v0.1.0-rc.8` (GHCR digest
+  `sha256:758d42ede1c90768b6656afec216f3389e5e794d2f4d6484f97e415bea4fd7fc`).
+  See `docs/configuration.md` and decision 0017.
 - **RC7 release (2026-12-05):** `v0.1.0-rc.7` published as a GitHub
   pre-release and GHCR image, digest
   `sha256:7df3c551ec9bd0e3ad3ca7217416f61106685c552bed00dc09204b930ac2e6fb`.

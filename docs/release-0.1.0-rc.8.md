@@ -1,8 +1,17 @@
 # PanelForge v0.1.0-rc.8 — configuration ownership
 
-Project version: `0.1.0rc8`. Status: **implementation review candidate.** This
-release changes configuration ownership only; it does not alter conversion,
-detection, framing, Guided View geometry or CWA integration architecture.
+Project version: `0.1.0rc8`. Status: **published as a GitHub pre-release and
+public GHCR image.** This release changes configuration ownership only; it does
+not alter conversion, detection, framing, Guided View geometry or CWA
+integration architecture.
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.8` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.8` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Source commit | `2ef2ca3` |
+| Published digest | `sha256:758d42ede1c90768b6656afec216f3389e5e794d2f4d6484f97e415bea4fd7fc` |
 
 ## 1. Ownership rule
 
@@ -85,8 +94,11 @@ an atomic save.
   session 12 h, CWA disabled and consolidated paths preserved despite
   conflicting environment values.
 - Secrets were not present in `settings.json`.
-- Final RC8 image built and exercised locally; release publication is recorded
-  in the release entry when complete.
+- Final RC8 image built; doctor and a manual-panel KFX conversion passed.
+- Version and `latest` images share digest
+  `sha256:758d42ede1c90768b6656afec216f3389e5e794d2f4d6484f97e415bea4fd7fc`
+  after the release build-test passed.
+- The independent CWA assets are attached to the GitHub release with checksums.
 
 ## 6. Not changed
 

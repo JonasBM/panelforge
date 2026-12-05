@@ -11,8 +11,9 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
   automation and library direction are saved in `/config/settings.json` and
   edited in the WebUI. Legacy environment variables only seed a brand-new
   installation and never override saved settings. Secrets remain
-  runtime-injected. See `docs/configuration.md` and
-  `docs/release-0.1.0-rc.8.md`.
+  runtime-injected. Published as `v0.1.0-rc.8` (GHCR digest
+  `sha256:758d42ede1c90768b6656afec216f3389e5e794d2f4d6484f97e415bea4fd7fc`).
+  See `docs/configuration.md` and `docs/release-0.1.0-rc.8.md`.
 - **RC7 release (2026-12-05):** `v0.1.0-rc.7` is published as a GitHub
   pre-release and `ghcr.io/jonasbm/panelforge:latest`, digest
   `sha256:7df3c551ec9bd0e3ad3ca7217416f61106685c552bed00dc09204b930ac2e6fb`.
