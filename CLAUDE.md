@@ -22,7 +22,10 @@ page per panel.
   renders in ~65 ms locally. Mangarr URL and API key are managed together in
   Settings; the key is stored in `/config/credentials.json` (0600), never
   returned or rendered, and can be tested, replaced or cleared. The Unraid
-  template now has only PUID, PGID and TZ environment variables.
+  template now has only PUID, PGID and TZ environment variables. Published as
+  `v0.1.0-rc.11` (GHCR digest
+  `sha256:ca150d81332feebfbf502b19c69b3a59e5f83f94c5a1b2e5254fda9bde23e101`).
+  See `docs/release-0.1.0-rc.11.md`.
 
 - **RC10 clean configuration/auth (2026-12-05):** removed pre-release
   compatibility code: setup-token cleanup, auth-record epoch fallbacks, legacy

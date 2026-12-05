@@ -1,9 +1,17 @@
 # PanelForge v0.1.0-rc.11 — planner rendering and Mangarr credentials
 
-Project version: `0.1.0rc11`. Status: **implementation review candidate.** This
-release fixes the production planner page and moves Mangarr credentials into
-application settings. Detection, conversion, authentication and CWA
-architecture are unchanged.
+Project version: `0.1.0rc11`. Status: **published as a GitHub pre-release and
+public GHCR image.** This release fixes the production planner page and moves
+Mangarr credentials into application settings. Detection, conversion,
+authentication and CWA architecture are unchanged.
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.11` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.11` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Source commit | `bb254bd` |
+| Published digest | `sha256:ca150d81332feebfbf502b19c69b3a59e5f83f94c5a1b2e5254fda9bde23e101` |
 
 ## 1. Planner rendering and performance
 
@@ -58,6 +66,9 @@ architecture are unchanged.
   confirmation and live connection testing all passed. The key persisted
   across container recreation, was absent from settings/API/HTML/logs, and the
   credentials file was mode 0600.
+- Version and `latest` share digest
+  `sha256:ca150d81332feebfbf502b19c69b3a59e5f83f94c5a1b2e5254fda9bde23e101`
+  after build-test passed.
 
 ## 4. Not changed
 

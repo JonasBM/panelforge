@@ -10,7 +10,9 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
   and precomputed Mangarr mappings; 2,621 rows render in ~65 ms locally.
   Mangarr URL/API key are managed in Settings with a live connection test;
   the key is stored in `/config/credentials.json` (0600) and never returned,
-  rendered or logged. See `docs/release-0.1.0-rc.11.md`.
+  rendered or logged. Published as `v0.1.0-rc.11` (GHCR digest
+  `sha256:ca150d81332feebfbf502b19c69b3a59e5f83f94c5a1b2e5254fda9bde23e101`).
+  See `docs/release-0.1.0-rc.11.md`.
 
 - **RC10 clean implementation (2026-12-05):** removed pre-release compatibility
   code (setup-token cleanup, auth epoch fallbacks, legacy auth token,
