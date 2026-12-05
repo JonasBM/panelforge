@@ -14,8 +14,9 @@ The WebUI is server-rendered Jinja HTML (no Node.js runtime).
 - Explicit `PANELFORGE_AUTH_TOKEN` remains supported for legacy HTTP Basic
   authentication; it is never persisted to `settings.json`.
 - `/health`, `/api/version` and non-secret `/api/auth/status` are public.
-- Set `PANELFORGE_SECURE_COOKIES=true` when served through HTTPS and
-  `PANELFORGE_SESSION_HOURS` to choose session expiry (default 12).
+- Set the session lifetime and Secure-cookie flag under **Settings → Security**
+  when served through HTTPS (defaults: 12 hours, Secure off). Both are saved in
+  `/config/settings.json`.
 - The service is intended for a trusted LAN or a reverse proxy with its own
   authentication/TLS. It does not assume public internet exposure.
 - File writes are never accepted from unauthenticated clients. Downloads and

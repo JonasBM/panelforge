@@ -44,6 +44,28 @@ TEMPLATE_DIR = WEB_DIR / "templates"
 STATIC_DIR = WEB_DIR / "static"
 
 
+class _DynamicSessionMiddleware(SessionMiddleware):
+    """Session middleware whose cookie policy follows saved settings.
+
+    Session lifetime and the Secure flag are application settings, so changing
+    them in the WebUI must take effect without rebuilding the ASGI app.
+    """
+
+    _BASE_FLAGS = "httponly; samesite=lax"
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in {"http", "websocket"}:
+            try:
+                current = scope["app"].state.ctx.settings
+                self.max_age = max(1, int(current.session_hours * 3600))
+                self.security_flags = self._BASE_FLAGS + (
+                    "; secure" if current.secure_cookies else ""
+                )
+            except (AttributeError, KeyError, TypeError):
+                pass
+        await super().__call__(scope, receive, send)
+
+
 @dataclass
 class AppState:
     settings: ServiceSettings
@@ -316,7 +338,7 @@ def create_app(
     app = FastAPI(title="PanelForge", version=__version__, lifespan=lifespan)
     app.state.ctx = ctx
     app.add_middleware(
-        SessionMiddleware,
+        _DynamicSessionMiddleware,
         secret_key=auth.session_secret,
         session_cookie=SESSION_COOKIE,
         max_age=int(settings.session_hours * 3600),
@@ -350,7 +372,9 @@ def create_app(
         request.session.clear()
         request.session["user"] = username
         request.session["csrf"] = secrets.token_urlsafe(32)
-        request.session["exp"] = time.time() + int(settings.session_hours * 3600)
+        request.session["exp"] = time.time() + int(
+            ctx.settings.session_hours * 3600
+        )
 
     def render(request: Request, name: str, active: str, **context: Any) -> HTMLResponse:
         session_user = _session_user(request)
@@ -543,6 +567,8 @@ def create_app(
             request, "security.html", "settings",
             admin_exists=auth.admin_exists,
             enforce_strong_passwords=auth.enforce_strong_passwords,
+            session_hours=ctx.settings.session_hours,
+            secure_cookies=ctx.settings.secure_cookies,
             error=None,
         )
 
@@ -554,7 +580,28 @@ def create_app(
             return render(
                 request, "security.html", "settings",
                 admin_exists=False, enforce_strong_passwords=True,
+                session_hours=ctx.settings.session_hours,
+                secure_cookies=ctx.settings.secure_cookies,
                 error="No administrator account exists.",
+            )
+        updated = ctx.settings.to_dict()
+        try:
+            updated["session_hours"] = int(
+                form.get("session_hours", ctx.settings.session_hours)
+            )
+            updated["secure_cookies"] = form.get("secure_cookies") is not None
+            candidate = ServiceSettings.from_dict(updated)
+            candidate.auth_token = ctx.settings.auth_token
+            candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
+            candidate.save()
+        except Exception as exc:
+            return render(
+                request, "security.html", "settings",
+                admin_exists=True,
+                enforce_strong_passwords=auth.enforce_strong_passwords,
+                session_hours=ctx.settings.session_hours,
+                secure_cookies=ctx.settings.secure_cookies,
+                error=str(exc),
             )
         try:
             auth.set_password_policy(form.get("enforce_strong_passwords") is not None)
@@ -563,8 +610,12 @@ def create_app(
                 request, "security.html", "settings",
                 admin_exists=True,
                 enforce_strong_passwords=auth.enforce_strong_passwords,
+                session_hours=candidate.session_hours,
+                secure_cookies=candidate.secure_cookies,
                 error=str(exc),
             )
+        ctx.settings = candidate
+        app.state.ctx.settings = candidate
         return RedirectResponse("/settings/security?msg=security+policy+saved", status_code=303)
 
     # ---- public ----------------------------------------------------
@@ -1034,7 +1085,8 @@ def create_app(
                     "max_attempts", "work_retention_hours", "preview_max_width",
                     "automation_enabled", "review_policy", "framing", "log_level", "detector",
                     "model_dir", "inference_backend", "inference_device", "metadata",
-                    "allow_software_vulkan", "inference_fallback_cpu", "cwa"):
+                    "allow_software_vulkan", "inference_fallback_cpu", "cwa",
+                    "session_hours", "secure_cookies"):
             if key in payload:
                 updated[key] = payload[key]
         if payload.get("libraries") is not None:
@@ -1046,6 +1098,10 @@ def create_app(
             candidate = ServiceSettings.from_dict(updated)
         except Exception as exc:
             raise HTTPException(400, str(exc)) from exc
+        # Runtime secrets are deployment-injected and are not part of the
+        # settings payload, so carry them across the rebuild.
+        candidate.auth_token = ctx.settings.auth_token
+        candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
         enabling_auto = candidate.automation_enabled and not old_auto
         if enabling_auto and any(lib.automation == "auto" for lib in candidate.libraries) and not confirm:
             estimate = db.overview_counts()["eligible"]
@@ -1320,6 +1376,18 @@ def create_app(
         framing = str(form.get("framing", ""))
         if framing in {"adaptive", "legacy"}:
             updated["framing"] = framing
+        detector = str(form.get("detector", ""))
+        if detector in {"kumiko", "model", "hybrid", "multipass"}:
+            updated["detector"] = detector
+        backend = str(form.get("inference_backend", ""))
+        if backend in {"onnx-cpu", "ncnn-cpu", "ncnn-vulkan", "auto"}:
+            updated["inference_backend"] = backend
+        updated["allow_software_vulkan"] = (
+            str(form.get("allow_software_vulkan", "")) == "on"
+        )
+        updated["inference_fallback_cpu"] = (
+            str(form.get("inference_fallback_cpu", "")) == "on"
+        )
         metadata_data = dict(updated.get("metadata") or {})
         metadata_data.update({
             "enabled": str(form.get("metadata_enabled", "")) == "on",
@@ -1340,6 +1408,9 @@ def create_app(
             mode = form.get(f"automation_{lib.id}")
             if mode in {"manual", "new", "auto"}:
                 data["automation"] = mode
+            direction = str(form.get(f"direction_{lib.id}", "")).lower()
+            if direction in {"rtl", "ltr"}:
+                data["default_direction"] = direction
             libs.append(data)
         updated["libraries"] = libs
         cwa_data = dict(updated.get("cwa") or {})
@@ -1358,6 +1429,8 @@ def create_app(
         except Exception as exc:
             log.warning("settings validation failed: %s", exc)
             return redirect(request, "/settings", "settings+validation+failed")
+        candidate.auth_token = ctx.settings.auth_token
+        candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
         confirm = str(form.get("confirm_full_library", "")) == "on"
         if (candidate.automation_enabled and not ctx.settings.automation_enabled
                 and any(lib.automation == "auto" for lib in candidate.libraries)

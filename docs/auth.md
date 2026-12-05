@@ -34,8 +34,10 @@ The file is mode 0600 and is never returned by the settings API.
 - `GET/POST /login` is the login screen; failed attempts show a generic error.
 - Successful login establishes a signed session cookie:
   - HttpOnly, SameSite=Lax;
-  - Max-Age from `PANELFORGE_SESSION_HOURS` (default 12 hours);
-  - `Secure` when `PANELFORGE_SECURE_COOKIES=true` (set behind HTTPS).
+  - Max-Age from the saved session lifetime (default 12 hours), editable in
+    **Settings → Security**;
+  - `Secure` when the saved secure-cookie setting is enabled (use behind
+    HTTPS), also editable in **Settings → Security**.
 - The session contains an expiration timestamp and a random CSRF token.
 - Every session-authenticated mutation requires `X-CSRF-Token` (API) or the
   `_csrf` query parameter (WebUI forms). Basic legacy-token writes do not use

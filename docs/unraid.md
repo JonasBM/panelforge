@@ -20,7 +20,7 @@ Install through the Unraid **WebUI** (Docker → Add Container, paste/import the
 template, set paths and variables, Apply). Do not use host `docker`/`docker
 compose` or local builds on Unraid.
 
-Template defaults:
+Template defaults (infrastructure only):
 
 | Setting | Value |
 |---|---|
@@ -32,21 +32,18 @@ Template defaults:
 | `/work` | `/mnt/user/appdata/panelforge/work` RW |
 | PUID/PGID | `99`/`100` (verify against share permissions) |
 | TZ | `America/Sao_Paulo` |
-| Authentication | First-run `/setup` with token from `/config/setup-token`; Argon2id admin account. Legacy `PANELFORGE_AUTH_TOKEN` optional. |
-| Detector | `PANELFORGE_DETECTOR=multipass` (recommended), `kumiko`, `model`, `hybrid` |
-| Secure cookies | `PANELFORGE_SECURE_COOKIES=true` behind HTTPS |
-| Review policy | `PANELFORGE_REVIEW_POLICY=require` (default), `warn`, or `full-page` |
-| Guided View framing | `PANELFORGE_FRAMING=adaptive` (default, source-tight content-first) or `legacy` |
-| Inference backend | `PANELFORGE_INFERENCE_BACKEND=onnx-cpu` (default), `ncnn-cpu`, `ncnn-vulkan`, `auto` |
-| Software Vulkan | `PANELFORGE_ALLOW_SOFTWARE_VULKAN=false` by default |
-| Metadata enrichment | `PANELFORGE_METADATA_ENRICH=false` by default; set true and configure Mangarr URL/API key |
-| Mangarr API key | masked `PANELFORGE_MANGARR_API_KEY`; never stored by PanelForge, protect Unraid config backups |
-| CWA handoff | `PANELFORGE_CWA_ENABLED=false`; requires the optional `/exchange` mapping and administrator-owned CWA adapter |
-| CWA exchange | `PANELFORGE_CWA_EXCHANGE_DIR=/exchange` |
 | CPU/memory | `--cpus=2 --memory=4g` (ExtraParams) |
+| Optional hardware | `/dev/dri` device mapping for NCNN Vulkan (empty by default) |
+| Mangarr API key | Optional masked `PANELFORGE_MANGARR_API_KEY` secret injection; never persisted by PanelForge |
 
-The WebUI URL is `http://[IP]:[PORT:8080]/`. If 8080 is in use, choose another
-host port and keep `PANELFORGE_PORT` at the container port (or change both).
+Application behaviour is **not** configured in the template. Detector, review
+policy, framing, inference backend, software-Vulkan permission, session
+lifetime, secure cookies, metadata enrichment, Mangarr URL, CWA integration,
+automation and library direction are saved in `/config/settings.json` and
+edited in the WebUI. See [configuration.md](configuration.md).
+
+The WebUI URL is `http://[IP]:[PORT:8080]/`. The container listens on 8080;
+change only the host port mapping if 8080 is in use.
 
 No new Unraid shares are required. The output/metadata/work directories are
 created by the deployment; appdata is cache-preferred and /mnt/user is
@@ -57,7 +54,8 @@ tiering.
 ## First run
 
 1. Start the container and open the WebUI.
-2. Check the library path and default direction (`rtl` for the manga library).
+2. Check the library path and default direction (`rtl` for the manga library)
+   in Settings. These values persist in `/config/settings.json`.
 3. On first start, read `/config/setup-token` and complete `/setup` to create the administrator. No token is stored in the template.
 4. Run a scan. Books appear as `discovered`; **no conversion occurs by
    default**.
@@ -85,9 +83,8 @@ bundled under `/models`; to exercise the optional NCNN Vulkan backend:
    `/dev/kfd`, or a host software install.
 2. Ensure PUID/PGID can access the render node (add the render group through
    the WebUI if needed; group IDs vary by host).
-3. Set `PANELFORGE_DETECTOR=model` (or `hybrid`) and
-   `PANELFORGE_INFERENCE_BACKEND=ncnn-vulkan` in the container variables, or
-   use the container console to run:
+3. In **Settings → Detection and inference**, choose the `model` (or `hybrid`)
+   detector and the `ncnn-vulkan` backend, or use the container console to run:
    `panelforge inference-benchmark /input/manga --backends onnx-cpu,ncnn-vulkan --output /work/inference-benchmark`.
 4. Open **System** and verify that the Radeon 610M is reported as a hardware
    Vulkan device and the selected backend is `ncnn-vulkan`. Lavapipe is
@@ -159,4 +156,4 @@ runtime is redesigned. No GPU, privileged mode or Docker socket is needed.
 | Output missing | review page; restore from backup; reindex |
 | Permission denied | PUID/PGID vs share permissions; `/input` read-only |
 | Disk full | output/work space; last output preserved |
-| WebUI not reachable | port mapping and firewall; `PANELFORGE_PORT` |
+| WebUI not reachable | host port mapping and firewall; the container listens on 8080 |

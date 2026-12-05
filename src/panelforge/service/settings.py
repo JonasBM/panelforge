@@ -1,7 +1,9 @@
 """Persistent service configuration.
 
-Unraid host paths live only in the template/documentation. Application logic
-uses container paths and environment overrides; every path is configurable.
+Docker configuration owns deployment infrastructure (mounts, port, identity,
+timezone, limits). Application behaviour is stored in ``settings.json`` and
+edited through the WebUI; legacy environment variables only seed a missing
+file. Runtime secrets are never persisted.
 """
 
 from __future__ import annotations
@@ -20,10 +22,35 @@ from ..models import normalize_direction
 SETTINGS_FILE = "settings.json"
 DEFAULT_SCAN_INTERVAL = 900
 DEFAULT_PORT = 8080
+DEFAULT_CONFIG_DIR = "/config"
+DEFAULT_OUTPUT_DIR = "/panelforge/Books"
+DEFAULT_METADATA_DIR = "/panelforge/Metadata"
+DEFAULT_WORK_DIR = "/work"
+DEFAULT_MODEL_DIR = "/models"
+DEFAULT_INPUT_DIR = "/input/manga"
+DEFAULT_EXCHANGE_DIR = "/exchange"
+DEFAULT_DETECTOR = "multipass"
+DEFAULT_REVIEW_POLICY = "require"
+DEFAULT_FRAMING = "adaptive"
+DEFAULT_INFERENCE_BACKEND = "onnx-cpu"
+DEFAULT_SESSION_HOURS = 12
+DEFAULT_HOST = "0.0.0.0"
+DEFAULT_LOG_LEVEL = "INFO"
 
 
 def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
+
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _path(value: str) -> Path:
+    return Path(value).expanduser()
 
 
 @dataclass
@@ -64,13 +91,8 @@ class LibraryConfig:
 class CwaConfig:
     """Optional PanelForge -> Calibre-Web-Automated exchange."""
 
-    enabled: bool = field(
-        default_factory=lambda: os.environ.get("PANELFORGE_CWA_ENABLED", "").lower()
-        in {"1", "true", "yes", "on"}
-    )
-    exchange_dir: Path = field(
-        default_factory=lambda: Path(_env("PANELFORGE_CWA_EXCHANGE_DIR", "/exchange"))
-    )
+    enabled: bool = False
+    exchange_dir: Path = field(default_factory=lambda: _path(DEFAULT_EXCHANGE_DIR))
     retry_minutes: int = 15
     max_attempts: int = 4
     readiness_max_age_hours: int = 24
@@ -103,10 +125,7 @@ class CwaConfig:
         legacy = "handoff_dir" in data or "calibre_config_dir" in data or "plugin_dir_in_cwa" in data
         return cls(
             enabled=False if legacy else bool(data.get("enabled", False)),
-            exchange_dir=Path(
-                data.get("exchange_dir")
-                or _env("PANELFORGE_CWA_EXCHANGE_DIR", "/exchange")
-            ),
+            exchange_dir=Path(data.get("exchange_dir") or DEFAULT_EXCHANGE_DIR),
             retry_minutes=int(data.get("retry_minutes", 15)),
             max_attempts=int(data.get("max_attempts", 4)),
             readiness_max_age_hours=int(data.get("readiness_max_age_hours", 24)),
@@ -115,18 +134,18 @@ class CwaConfig:
 
 @dataclass
 class ServiceSettings:
-    config_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_CONFIG", "/config")))
-    output_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_OUTPUT", "/panelforge/Books")))
-    metadata_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_METADATA", "/panelforge/Metadata")))
-    work_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_WORK", "/work")))
-    model_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_MODEL_DIR", "/models")))
-    detector: str = field(default_factory=lambda: _env("PANELFORGE_DETECTOR", "multipass"))
-    inference_backend: str = field(default_factory=lambda: _env("PANELFORGE_INFERENCE_BACKEND", "onnx-cpu"))
-    inference_device: int | None = field(default_factory=lambda: int(os.environ["PANELFORGE_INFERENCE_DEVICE"]) if os.environ.get("PANELFORGE_INFERENCE_DEVICE", "").isdigit() else None)
-    allow_software_vulkan: bool = field(default_factory=lambda: os.environ.get("PANELFORGE_ALLOW_SOFTWARE_VULKAN", "").lower() in {"1","true","yes"})
-    inference_fallback_cpu: bool = field(default_factory=lambda: os.environ.get("PANELFORGE_INFERENCE_FALLBACK_CPU", "1").lower() not in {"0","false","no"})
-    host: str = field(default_factory=lambda: _env("PANELFORGE_HOST", "0.0.0.0"))
-    port: int = field(default_factory=lambda: int(_env("PANELFORGE_PORT", str(DEFAULT_PORT))))
+    config_dir: Path = field(default_factory=lambda: _path(DEFAULT_CONFIG_DIR))
+    output_dir: Path = field(default_factory=lambda: _path(DEFAULT_OUTPUT_DIR))
+    metadata_dir: Path = field(default_factory=lambda: _path(DEFAULT_METADATA_DIR))
+    work_dir: Path = field(default_factory=lambda: _path(DEFAULT_WORK_DIR))
+    model_dir: Path = field(default_factory=lambda: _path(DEFAULT_MODEL_DIR))
+    detector: str = DEFAULT_DETECTOR
+    inference_backend: str = DEFAULT_INFERENCE_BACKEND
+    inference_device: int | None = None
+    allow_software_vulkan: bool = False
+    inference_fallback_cpu: bool = True
+    host: str = DEFAULT_HOST
+    port: int = DEFAULT_PORT
     scan_interval_seconds: int = DEFAULT_SCAN_INTERVAL
     stability_seconds: float = 2.0
     min_file_age_seconds: int = 60
@@ -134,14 +153,15 @@ class ServiceSettings:
     work_retention_hours: int = 48
     preview_max_width: int = 900
     automation_enabled: bool = False
-    review_policy: str = field(default_factory=lambda: _env("PANELFORGE_REVIEW_POLICY", "require"))
-    framing: str = field(default_factory=lambda: _env("PANELFORGE_FRAMING", "adaptive"))
-    session_hours: int = field(default_factory=lambda: int(_env("PANELFORGE_SESSION_HOURS", "12")))
-    secure_cookies: bool = field(default_factory=lambda: _env("PANELFORGE_SECURE_COOKIES", "").lower() in {"1", "true", "yes"})
+    review_policy: str = DEFAULT_REVIEW_POLICY
+    framing: str = DEFAULT_FRAMING
+    session_hours: int = DEFAULT_SESSION_HOURS
+    secure_cookies: bool = False
     worker_paused: bool = False
-    auth_token: str = field(default_factory=lambda: _env("PANELFORGE_AUTH_TOKEN", ""))
+    # Legacy token authentication is deployment-injected and never persisted.
+    auth_token: str = ""
     profile: str = "default"
-    log_level: str = field(default_factory=lambda: _env("PANELFORGE_LOG_LEVEL", "INFO"))
+    log_level: str = DEFAULT_LOG_LEVEL
     metadata: MetadataConfig = field(default_factory=MetadataConfig)
     cwa: CwaConfig = field(default_factory=CwaConfig)
     libraries: list[LibraryConfig] = field(default_factory=list)
@@ -270,18 +290,18 @@ class ServiceSettings:
         if not libraries:
             libraries = [_default_library()]
         settings = cls(
-            config_dir=Path(data.get("config_dir", _env("PANELFORGE_CONFIG", "/config"))),
-            output_dir=Path(data.get("output_dir", _env("PANELFORGE_OUTPUT", "/panelforge/Books"))),
-            metadata_dir=Path(data.get("metadata_dir", _env("PANELFORGE_METADATA", "/panelforge/Metadata"))),
-            work_dir=Path(data.get("work_dir", _env("PANELFORGE_WORK", "/work"))),
-            model_dir=Path(data.get("model_dir", _env("PANELFORGE_MODEL_DIR", "/models"))),
-            detector=str(data.get("detector", _env("PANELFORGE_DETECTOR", "multipass"))),
-            inference_backend=str(data.get("inference_backend", _env("PANELFORGE_INFERENCE_BACKEND", "onnx-cpu"))),
+            config_dir=Path(data.get("config_dir", DEFAULT_CONFIG_DIR)),
+            output_dir=Path(data.get("output_dir", DEFAULT_OUTPUT_DIR)),
+            metadata_dir=Path(data.get("metadata_dir", DEFAULT_METADATA_DIR)),
+            work_dir=Path(data.get("work_dir", DEFAULT_WORK_DIR)),
+            model_dir=Path(data.get("model_dir", DEFAULT_MODEL_DIR)),
+            detector=str(data.get("detector", DEFAULT_DETECTOR)),
+            inference_backend=str(data.get("inference_backend", DEFAULT_INFERENCE_BACKEND)),
             inference_device=(int(data["inference_device"]) if data.get("inference_device") is not None else None),
-            allow_software_vulkan=bool(data.get("allow_software_vulkan", os.environ.get("PANELFORGE_ALLOW_SOFTWARE_VULKAN", "").lower() in {"1","true","yes"})),
+            allow_software_vulkan=bool(data.get("allow_software_vulkan", False)),
             inference_fallback_cpu=bool(data.get("inference_fallback_cpu", True)),
-            host=str(data.get("host", _env("PANELFORGE_HOST", "0.0.0.0"))),
-            port=int(data.get("port", _env("PANELFORGE_PORT", str(DEFAULT_PORT)))),
+            host=str(data.get("host", DEFAULT_HOST)),
+            port=int(data.get("port", DEFAULT_PORT)),
             scan_interval_seconds=int(data.get("scan_interval_seconds", DEFAULT_SCAN_INTERVAL)),
             stability_seconds=float(data.get("stability_seconds", 2.0)),
             min_file_age_seconds=int(data.get("min_file_age_seconds", 60)),
@@ -289,14 +309,15 @@ class ServiceSettings:
             work_retention_hours=int(data.get("work_retention_hours", 48)),
             preview_max_width=int(data.get("preview_max_width", 900)),
             automation_enabled=bool(data.get("automation_enabled", False)),
-            review_policy=str(data.get("review_policy", os.environ.get("PANELFORGE_REVIEW_POLICY", "require"))),
-            framing=str(data.get("framing", os.environ.get("PANELFORGE_FRAMING", "adaptive"))),
-            session_hours=int(data.get("session_hours", os.environ.get("PANELFORGE_SESSION_HOURS", "12"))),
-            secure_cookies=bool(data.get("secure_cookies", os.environ.get("PANELFORGE_SECURE_COOKIES", "").lower() in {"1", "true", "yes"})),
+            review_policy=str(data.get("review_policy", DEFAULT_REVIEW_POLICY)),
+            framing=str(data.get("framing", DEFAULT_FRAMING)),
+            session_hours=int(data.get("session_hours", DEFAULT_SESSION_HOURS)),
+            secure_cookies=bool(data.get("secure_cookies", False)),
             worker_paused=bool(data.get("worker_paused", False)),
-            auth_token=str(data.get("auth_token", _env("PANELFORGE_AUTH_TOKEN", ""))),
+            # Secrets are runtime-injected, never loaded from settings.json.
+            auth_token=os.environ.get("PANELFORGE_AUTH_TOKEN", ""),
             profile=str(data.get("profile", "default")),
-            log_level=str(data.get("log_level", _env("PANELFORGE_LOG_LEVEL", "INFO"))),
+            log_level=str(data.get("log_level", DEFAULT_LOG_LEVEL)),
             metadata=MetadataConfig.from_dict(data.get("metadata")),
             cwa=CwaConfig.from_dict(data.get("cwa")),
             libraries=libraries,
@@ -306,7 +327,7 @@ class ServiceSettings:
 
     @classmethod
     def load(cls, config_dir: Path | str | None = None) -> ServiceSettings:
-        config_dir = Path(config_dir or _env("PANELFORGE_CONFIG", "/config")).expanduser()
+        config_dir = Path(config_dir or _env("PANELFORGE_CONFIG", DEFAULT_CONFIG_DIR)).expanduser()
         path = config_dir / SETTINGS_FILE
         if path.is_file():
             try:
@@ -314,26 +335,12 @@ class ServiceSettings:
             except (OSError, json.JSONDecodeError) as exc:
                 raise InputError(f"cannot read {path}: {exc}") from exc
             settings = cls.from_dict(data)
-            # Container/deployment environment overrides the persisted values;
-            # the file remains the source for libraries and policies.
-            if os.environ.get("PANELFORGE_AUTH_TOKEN"):
-                settings.auth_token = os.environ["PANELFORGE_AUTH_TOKEN"]
-            if os.environ.get("PANELFORGE_PORT"):
-                try:
-                    settings.port = int(os.environ["PANELFORGE_PORT"])
-                except ValueError:
-                    pass
-            if os.environ.get("PANELFORGE_HOST"):
-                settings.host = os.environ["PANELFORGE_HOST"]
-            for attr, env in (("output_dir", "PANELFORGE_OUTPUT"),
-                              ("metadata_dir", "PANELFORGE_METADATA"),
-                              ("work_dir", "PANELFORGE_WORK")):
-                if os.environ.get(env):
-                    setattr(settings, attr, Path(os.environ[env]))
-            if os.environ.get("PANELFORGE_CWA_ENABLED"):
-                settings.cwa.enabled = os.environ["PANELFORGE_CWA_ENABLED"].lower() in {"1", "true", "yes", "on"}
-            if os.environ.get("PANELFORGE_CWA_EXCHANGE_DIR"):
-                settings.cwa.exchange_dir = Path(os.environ["PANELFORGE_CWA_EXCHANGE_DIR"])
+            # settings.json is authoritative for application behaviour. Only
+            # runtime secrets are injected from the environment on every load.
+            settings.auth_token = os.environ.get("PANELFORGE_AUTH_TOKEN", "")
+            settings.metadata.mangarr_api_key = os.environ.get(
+                "PANELFORGE_MANGARR_API_KEY", ""
+            )
 
             # RC6 installations used separate /output and /metadata mounts.
             # When those container paths are no longer mounted but the new
@@ -350,14 +357,77 @@ class ServiceSettings:
             settings.validate()
             return settings
         settings = cls(config_dir=config_dir, libraries=[_default_library()])
+        _apply_environment_seed(settings)
+        settings.auth_token = os.environ.get("PANELFORGE_AUTH_TOKEN", "")
+        settings.metadata.mangarr_api_key = os.environ.get(
+            "PANELFORGE_MANGARR_API_KEY", ""
+        )
+        settings.validate()
         settings.save()
         return settings
+
+
+def _apply_environment_seed(settings: ServiceSettings) -> None:
+    """Seed a brand-new installation from legacy environment variables.
+
+    Environment compatibility is intentionally limited to the first start,
+    before settings.json exists. Once saved, the WebUI/settings file is the sole
+    source of application behaviour; a later environment change cannot override
+    it. Runtime secrets are handled separately by ``load``/``from_dict``.
+    """
+    if os.environ.get("PANELFORGE_OUTPUT"):
+        settings.output_dir = _path(os.environ["PANELFORGE_OUTPUT"])
+    if os.environ.get("PANELFORGE_METADATA"):
+        settings.metadata_dir = _path(os.environ["PANELFORGE_METADATA"])
+    if os.environ.get("PANELFORGE_WORK"):
+        settings.work_dir = _path(os.environ["PANELFORGE_WORK"])
+    if os.environ.get("PANELFORGE_MODEL_DIR"):
+        settings.model_dir = _path(os.environ["PANELFORGE_MODEL_DIR"])
+    if os.environ.get("PANELFORGE_DETECTOR"):
+        settings.detector = os.environ["PANELFORGE_DETECTOR"]
+    if os.environ.get("PANELFORGE_INFERENCE_BACKEND"):
+        settings.inference_backend = os.environ["PANELFORGE_INFERENCE_BACKEND"]
+    if os.environ.get("PANELFORGE_INFERENCE_DEVICE", "").isdigit():
+        settings.inference_device = int(os.environ["PANELFORGE_INFERENCE_DEVICE"])
+    if "PANELFORGE_ALLOW_SOFTWARE_VULKAN" in os.environ:
+        settings.allow_software_vulkan = _env_flag("PANELFORGE_ALLOW_SOFTWARE_VULKAN")
+    if "PANELFORGE_INFERENCE_FALLBACK_CPU" in os.environ:
+        settings.inference_fallback_cpu = _env_flag(
+            "PANELFORGE_INFERENCE_FALLBACK_CPU", True
+        )
+    if os.environ.get("PANELFORGE_REVIEW_POLICY"):
+        settings.review_policy = os.environ["PANELFORGE_REVIEW_POLICY"]
+    if os.environ.get("PANELFORGE_FRAMING"):
+        settings.framing = os.environ["PANELFORGE_FRAMING"]
+    if os.environ.get("PANELFORGE_SESSION_HOURS"):
+        try:
+            settings.session_hours = int(os.environ["PANELFORGE_SESSION_HOURS"])
+        except ValueError:
+            pass
+    if "PANELFORGE_SECURE_COOKIES" in os.environ:
+        settings.secure_cookies = _env_flag("PANELFORGE_SECURE_COOKIES")
+    if os.environ.get("PANELFORGE_LOG_LEVEL"):
+        settings.log_level = os.environ["PANELFORGE_LOG_LEVEL"]
+    if os.environ.get("PANELFORGE_HOST"):
+        settings.host = os.environ["PANELFORGE_HOST"]
+    if os.environ.get("PANELFORGE_PORT", "").isdigit():
+        settings.port = int(os.environ["PANELFORGE_PORT"])
+    if os.environ.get("PANELFORGE_INPUT_MANGA") and settings.libraries:
+        settings.libraries[0].path = _path(os.environ["PANELFORGE_INPUT_MANGA"])
+    if "PANELFORGE_METADATA_ENRICH" in os.environ:
+        settings.metadata.enabled = _env_flag("PANELFORGE_METADATA_ENRICH")
+    if os.environ.get("PANELFORGE_MANGARR_URL"):
+        settings.metadata.mangarr_url = os.environ["PANELFORGE_MANGARR_URL"]
+    if "PANELFORGE_CWA_ENABLED" in os.environ:
+        settings.cwa.enabled = _env_flag("PANELFORGE_CWA_ENABLED")
+    if os.environ.get("PANELFORGE_CWA_EXCHANGE_DIR"):
+        settings.cwa.exchange_dir = _path(os.environ["PANELFORGE_CWA_EXCHANGE_DIR"])
 
 
 def _default_library() -> LibraryConfig:
     return LibraryConfig(
         id="manga",
-        path=Path(_env("PANELFORGE_INPUT_MANGA", "/input/manga")),
+        path=_path(DEFAULT_INPUT_DIR),
         default_direction="rtl",
         automation="manual",
     )

@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.7`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.8`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -37,14 +37,18 @@ No personal library paths are included in the public template.
 docker run -d --name panelforge \
   --restart unless-stopped --cpus=2 --memory=4g \
   -p 8080:8080 \
-  -e PANELFORGE_DETECTOR=multipass \
-  -e PANELFORGE_REVIEW_POLICY=require \
+  -e PUID=99 -e PGID=100 \
+  -e TZ=America/Sao_Paulo \
   -v /path/to/config:/config \
   -v /path/to/library:/input/manga:ro \
   -v /path/to/panelforge:/panelforge \
   -v /path/to/work:/work \
   ghcr.io/jonasbm/panelforge:latest
 ```
+
+Detector, review policy, inference backend, metadata, CWA integration,
+automation and session policy are configured in the WebUI and saved in
+`/config/settings.json`; they are not container environment variables.
 
 The container runs as PUID/PGID 99/100 by default when started as root; when
 started with `--user`, those values are left alone. Mounts must be writable by
@@ -54,9 +58,9 @@ hashes. Existing installations may still set `PANELFORGE_AUTH_TOKEN` explicitly
 for legacy HTTP Basic compatibility.
 
 Open `http://<host>:8080/`, complete `/setup` if this is a new installation, and
-log in with the administrator account. The session cookie is HttpOnly,
-SameSite=Lax and expires after `PANELFORGE_SESSION_HOURS` (default 12). Set
-`PANELFORGE_SECURE_COOKIES=true` behind HTTPS.
+log in with the administrator account. The session cookie is HttpOnly and
+SameSite=Lax; set the lifetime and the Secure flag under
+**Settings → Security** (defaults: 12 hours, Secure off).
 
 ## Docker Compose
 

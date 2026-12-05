@@ -223,6 +223,12 @@ FastAPI/ASGI (main process)
 | `/work` | disposable jobs and downloads | RW |
 | `/exchange` | optional restricted CWA exchange | RW |
 
+Container mounts, host port, PUID/PGID, timezone and resource limits are
+deployment configuration. Application settings (detector, review/framing,
+inference, metadata, CWA, automation, library direction and session policy) are
+persisted in `/config/settings.json` and changed in the WebUI. Secrets are
+runtime-injected only. See [configuration.md](configuration.md).
+
 Paths come from `ServiceSettings`; see [storage.md](storage.md). No host path
 is hardcoded in processing logic; the Unraid template supplies defaults.
 

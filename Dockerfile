@@ -30,18 +30,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
     MKL_NUM_THREADS=1 \
     PUID=99 \
     PGID=100 \
-    UMASK=002 \
-    PANELFORGE_CONFIG=/config \
-    PANELFORGE_OUTPUT=/panelforge/Books \
-    PANELFORGE_METADATA=/panelforge/Metadata \
-    PANELFORGE_CWA_EXCHANGE_DIR=/exchange \
-    PANELFORGE_WORK=/work \
-    PANELFORGE_INPUT_MANGA=/input/manga \
-    PANELFORGE_PORT=8080 \
-    PANELFORGE_MODEL_DIR=/models \
-    PANELFORGE_DETECTOR=multipass \
-    PANELFORGE_REVIEW_POLICY=require \
-    PANELFORGE_INFERENCE_BACKEND=onnx-cpu
+    UMASK=002
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tzdata libvulkan1 mesa-vulkan-drivers \
@@ -61,7 +50,7 @@ RUN chmod 0755 /usr/local/bin/panelforge-entrypoint
 
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
-  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PANELFORGE_PORT','8080')+'/health', timeout=4)"
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)"
 
 # The entrypoint drops root privileges to PUID/PGID. When the container is
 # started with --user, it detects a non-root UID and does not attempt to drop.

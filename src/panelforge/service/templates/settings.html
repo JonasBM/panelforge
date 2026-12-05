@@ -35,6 +35,24 @@
 <p class="muted small">Adapter: {{ 'ready' if cwa_status.readiness.adapter_ready else 'not ready' }}.
 Exchange mounted: {{ 'yes' if cwa_status.readiness.exchange_exists else 'no' }}.
 Handoff: pending {{ cwa_status.counts.pending }}, submitted {{ cwa_status.counts.submitted }}, confirmed {{ cwa_status.counts.confirmed }}, uncertain {{ cwa_status.counts.uncertain }}, failed {{ cwa_status.counts.failed }}.</p>
+<h2>Detection and inference</h2>
+<p><label>Detector
+<select name="detector">
+  <option value="multipass" {{ 'selected' if settings.detector == 'multipass' else '' }}>Multipass CV (recommended)</option>
+  <option value="kumiko" {{ 'selected' if settings.detector == 'kumiko' else '' }}>Kumiko CV</option>
+  <option value="hybrid" {{ 'selected' if settings.detector == 'hybrid' else '' }}>Hybrid model + targeted CV</option>
+  <option value="model" {{ 'selected' if settings.detector == 'model' else '' }}>Bundled panel model</option>
+</select></label></p>
+<p><label>Inference backend
+<select name="inference_backend">
+  <option value="onnx-cpu" {{ 'selected' if settings.inference_backend == 'onnx-cpu' else '' }}>ONNX Runtime CPU (default)</option>
+  <option value="ncnn-cpu" {{ 'selected' if settings.inference_backend == 'ncnn-cpu' else '' }}>NCNN CPU</option>
+  <option value="ncnn-vulkan" {{ 'selected' if settings.inference_backend == 'ncnn-vulkan' else '' }}>NCNN Vulkan</option>
+  <option value="auto" {{ 'selected' if settings.inference_backend == 'auto' else '' }}>Automatic</option>
+</select></label></p>
+<label><input type="checkbox" name="allow_software_vulkan" {{ 'checked' if settings.allow_software_vulkan else '' }}> Allow software Vulkan (Lavapipe)</label>
+<label><input type="checkbox" name="inference_fallback_cpu" {{ 'checked' if settings.inference_fallback_cpu else '' }}> Fall back to CPU when the selected backend is unavailable</label>
+<p class="muted">Model and hybrid detection use the bundled model; NCNN Vulkan needs an optional /dev/dri render device mapped to the container. These settings are saved in PanelForge, not in the container template.</p>
 <h2>Guided View framing</h2>
 <p><label>Zoom framing policy
 <select name="framing">
@@ -54,6 +72,11 @@ Handoff: pending {{ cwa_status.counts.pending }}, submitted {{ cwa_status.counts
 <label><input type="checkbox" name="automation_enabled" {{ 'checked' if settings.automation_enabled else '' }}> Automation enabled (discovery-only is the default)</label>
 <p><label>Scan interval (seconds) <input type="number" min="5" name="scan_interval_seconds" value="{{ settings.scan_interval_seconds }}"></label></p>
 {% for lib in libraries %}
+<p><label>{{ lib.id }} default direction
+<select name="direction_{{ lib.id }}">
+  <option value="rtl" {{ 'selected' if lib.default_direction == 'rtl' else '' }}>Right-to-left (manga)</option>
+  <option value="ltr" {{ 'selected' if lib.default_direction == 'ltr' else '' }}>Left-to-right (comic)</option>
+</select></label></p>
 <p><label>{{ lib.id }} automation
 <select name="automation_{{ lib.id }}">
   <option value="manual" {{ 'selected' if lib.automation == 'manual' else '' }}>Manual</option>

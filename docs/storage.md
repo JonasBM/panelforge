@@ -13,14 +13,16 @@ never takes ownership of the source comic library.
 | `/exchange` | optional restricted CWA exchange | RW | `/mnt/user/BIBLIOTECA/inbox/panelforge` |
 | `/work` | disposable jobs, zips, intermediates | RW | `/mnt/user/appdata/panelforge/work` |
 
-All paths come from `ServiceSettings` and can be overridden by
-`PANELFORGE_CONFIG`, `PANELFORGE_OUTPUT` (default `/panelforge/Books`),
-`PANELFORGE_METADATA` (default `/panelforge/Metadata`) and `PANELFORGE_WORK`.
-`/exchange` is selected by `PANELFORGE_CWA_EXCHANGE_DIR`. Existing RC6
+All container paths have built-in defaults in `ServiceSettings`; mounts
+provide the storage. The paths are saved in `/config/settings.json` and are not
+normally configured through container environment variables. Existing RC6
 installations that still expose `/output` and `/metadata` continue to use those
 paths until the administrator remaps the volumes; the loader switches to the
 consolidated paths only when the legacy paths are absent and the new parent
-exists.
+exists. `PANELFORGE_CONFIG` remains the CLI/service config-directory override;
+`PANELFORGE_OUTPUT`, `PANELFORGE_METADATA`, `PANELFORGE_WORK` and
+`PANELFORGE_CWA_EXCHANGE_DIR` only seed a brand-new `settings.json` and never
+override an existing file.
 
 Optional model artifacts are inside the image at `/models` (read-only); they
 are not part of the writable storage contract. Benchmark output defaults to
@@ -159,7 +161,7 @@ below it, plus incoming KFX files. CWA sees the same host tree as
 `/cwa-book-ingest/panelforge`. The administrator installs the adapter and
 metadata-reader plugin on the CWA side; PanelForge does not access CWA
 configuration, the library or its databases. The mount is optional and unused
-when `PANELFORGE_CWA_ENABLED=false`.
+while the saved CWA integration setting is off (the default).
 
 PanelForge always copies the KFX to a temporary file in the exchange, verifies
 the source SHA-256, then atomically renames it. No hardlink couples the exchange

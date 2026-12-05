@@ -10,10 +10,13 @@ from typing import Any
 
 @dataclass
 class MetadataConfig:
-    enabled: bool = field(default_factory=lambda: os.environ.get("PANELFORGE_METADATA_ENRICH", "").lower() in {"1", "true", "yes", "on"})
+    enabled: bool = False
     offline: bool = False
-    mangarr_url: str = field(default_factory=lambda: os.environ.get("PANELFORGE_MANGARR_URL", ""))
-    mangarr_api_key: str = field(default_factory=lambda: os.environ.get("PANELFORGE_MANGARR_API_KEY", ""))
+    mangarr_url: str = ""
+    # Credential injection only: never persisted and never returned by the API.
+    mangarr_api_key: str = field(
+        default_factory=lambda: os.environ.get("PANELFORGE_MANGARR_API_KEY", "")
+    )
     allow_anilist: bool = True
     allow_mangaupdates: bool = True
     auto_confirm_exact: bool = True
@@ -53,15 +56,12 @@ class MetadataConfig:
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> MetadataConfig:
         data = data or {}
-        env_enabled = os.environ.get("PANELFORGE_METADATA_ENRICH", "").lower() in {"1", "true", "yes", "on"}
         return cls(
-            enabled=bool(data.get("enabled", env_enabled)),
+            enabled=bool(data.get("enabled", False)),
             offline=bool(data.get("offline", False)),
-            mangarr_url=str(
-                data.get("mangarr_url")
-                or os.environ.get("PANELFORGE_MANGARR_URL", "")
-                or ""
-            ),
+            mangarr_url=str(data.get("mangarr_url") or ""),
+            # Secrets are supplied at runtime by the deployment, never from
+            # settings.json and never written back to it.
             mangarr_api_key=os.environ.get("PANELFORGE_MANGARR_API_KEY", ""),
             allow_anilist=bool(data.get("allow_anilist", True)),
             allow_mangaupdates=bool(data.get("allow_mangaupdates", True)),

@@ -4,12 +4,19 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
-- **RC7 implementation review candidate (2026-12-05, local only):** storage
-  consolidation under `/panelforge` with one restricted `/exchange`; logical
-  identity migration v5; volume-first planner and virtual-volume worker;
-  AVIF input; CWA exchange adapter plus independent metadata-reader asset.
-  Tested against official CWA v4.0.8/Calibre 9.1.0. Not published, deployed or
-  bulk-run. See `docs/release-0.1.0-rc.7.md`.
+- **RC8 configuration ownership (2026-12-05):** deployment templates now contain
+  only infrastructure (mounts, host port, PUID/PGID, timezone, resource limits,
+  optional `/dev/dri`, masked Mangarr secret). Detector, review/framing,
+  inference, software-Vulkan, session policy, metadata, Mangarr URL, CWA,
+  automation and library direction are saved in `/config/settings.json` and
+  edited in the WebUI. Legacy environment variables only seed a brand-new
+  installation and never override saved settings. Secrets remain
+  runtime-injected. See `docs/configuration.md` and
+  `docs/release-0.1.0-rc.8.md`.
+- **RC7 release (2026-12-05):** `v0.1.0-rc.7` is published as a GitHub
+  pre-release and `ghcr.io/jonasbm/panelforge:latest`, digest
+  `sha256:7df3c551ec9bd0e3ad3ca7217416f61106685c552bed00dc09204b930ac2e6fb`.
+  Not deployed or bulk-run. See `docs/release-0.1.0-rc.7.md`.
 - **Cover fix (2026-12-03, device-confirmed):** PDOC thumbnail and Guided View
   passed; EBOK thumbnail failed. Production now uses PDOC with stable ASIN and
   `$214` thumbnail. Existing outputs are marked for re-export.

@@ -107,7 +107,8 @@ score.
 
 ## 6. Review and publication policy
 
-Settings add `review_policy` (environment `PANELFORGE_REVIEW_POLICY`).
+Settings → Review and publication controls `review_policy` (saved in
+`/config/settings.json`; `PANELFORGE_REVIEW_POLICY` only seeds a new install).
 Per-book and per-series overrides take precedence over the global setting:
 book → series → global. Only pages classified `review` are mandatory; internal
 refinement diagnostics are `advisory`.

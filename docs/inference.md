@@ -49,7 +49,7 @@ On the expanded nine-page local annotation set, standalone YOLO26 scores 44/47
 merged/split/missed panels and mean IoU 0.920. See
 [hybrid-detection.md](hybrid-detection.md). The annotation set is small and
 partly tuning data, not a general benchmark. The conventional
-gutter/refinement detector stays the default (`PANELFORGE_DETECTOR=kumiko`)
+gutter/refinement detector stays the default (`multipass` in the service)
 until a model/hybrid KFX passes the physical test.
 
 ## 4. Local engine benchmark
@@ -103,15 +103,15 @@ Optional render-device mapping (local Docker):
 ```bash
 docker run --device=/dev/dri/renderD128 \
   --group-add "$(stat -c '%g' /dev/dri/renderD128)" \
-  -e PANELFORGE_DETECTOR=model \
-  -e PANELFORGE_INFERENCE_BACKEND=ncnn-vulkan \
   ... panelforge:VERSION
 ```
 
-On Unraid, add the device and group through the **WebUI** container settings;
-do not use host Docker commands. Until the render node is accessible to
-PUID/PGID, the container reports no hardware Vulkan and stays on CPU. The
-default template leaves this mapping absent and inference on `onnx-cpu`.
+After the container starts, choose the model/hybrid detector and NCNN Vulkan
+backend in **Settings → Detection and inference**. On Unraid, add the device and
+group through the **WebUI** container settings; do not use host Docker commands.
+Until the render node is accessible to PUID/PGID, the container reports no
+hardware Vulkan and stays on CPU. The default template leaves this mapping
+absent and inference on `onnx-cpu`.
 
 `doctor --json` / the System page report:
 
@@ -126,10 +126,10 @@ default template leaves this mapping absent and inference on `onnx-cpu`.
 - Vulkan requested with no hardware device: ONNX CPU (or NCNN CPU if ONNX is
   unavailable).
 - Vulkan initialization failure: ONNX CPU.
-- Only software Vulkan available: ONNX CPU unless
-  `--allow-software-vulkan`/`PANELFORGE_ALLOW_SOFTWARE_VULKAN=true`.
+- Only software Vulkan available: ONNX CPU unless the software-Vulkan setting is
+  enabled in Settings (or `--allow-software-vulkan` is passed on the CLI).
 - `--no-inference-fallback` disables the CPU fallback and fails instead.
-- Detector default remains `kumiko`; `--detector model` is opt-in.
+- Detector default is `multipass`; `model` and `hybrid` are opt-in.
 
 ## 7. Boundaries
 

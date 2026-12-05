@@ -50,13 +50,13 @@ Examples:
 
 ## Optional providers
 
-Metadata enrichment is opt-in (`metadata.enabled`, `PANELFORGE_METADATA_ENRICH`
-can initialize it). Provider failures are warnings and never fail conversion.
+Metadata enrichment is opt-in (`metadata.enabled`, edited in Settings;
+`PANELFORGE_METADATA_ENRICH` only seeds a brand-new installation). Provider
+failures are warnings and never fail conversion.
 
 - **Mangarr** uses the public authenticated API only: `/api/v1/series` and
-  `/api/v1/series/{id}` with `X-Api-Key`; never a database connection.
-  `PANELFORGE_MANGARR_URL` is configurable in Settings and must not contain
-  embedded credentials.
+  `/api/v1/series/{id}` with `X-Api-Key`; never a database connection. The
+  Mangarr URL is saved in Settings and must not contain embedded credentials.
   `PANELFORGE_MANGARR_API_KEY` is environment-only and is never persisted,
   returned or logged. Matching is by stable AniList/MangaUpdates IDs first,
   then exact folder name, then title/alt-title, with chapter/file matching for

@@ -12,6 +12,9 @@
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
   <p><label><input type="checkbox" name="enforce_strong_passwords" {{ 'checked' if enforce_strong_passwords else '' }}> Enforce strong passwords (at least 12 characters)</label></p>
   <p class="small muted">This applies to administrator password creation, changes and local resets. Disabling accepts any non-empty password. Argon2id hashing and session security are unchanged.</p>
+  <p><label>Session lifetime (hours) <input type="number" min="1" max="168" name="session_hours" value="{{ session_hours }}"></label></p>
+  <p><label><input type="checkbox" name="secure_cookies" {{ 'checked' if secure_cookies else '' }}> Mark session cookies Secure (enable only when PanelForge is served through HTTPS)</label></p>
+  <p class="small muted">Session lifetime applies to new logins and is checked on every request.</p>
   <button type="submit">Save security policy</button>
 </form>
 {% endif %}

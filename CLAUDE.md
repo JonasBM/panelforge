@@ -14,6 +14,23 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC8 configuration ownership (2026-12-05):** Docker configuration is limited
+  to deployment infrastructure (mounts, host port, PUID/PGID, timezone,
+  resource limits, optional `/dev/dri`, masked Mangarr secret). Detector,
+  review/framing, inference backend, software-Vulkan permission, session
+  lifetime, secure cookies, metadata enrichment, Mangarr URL, CWA integration,
+  automation policies and library direction are saved in
+  `/config/settings.json` and edited in the WebUI. Legacy environment variables
+  seed only a brand-new installation and never override saved settings.
+  `PANELFORGE_AUTH_TOKEN`, `PANELFORGE_MANGARR_API_KEY` and
+  `PANELFORGE_SETUP_TOKEN` remain runtime-injected secrets. See
+  `docs/configuration.md` and decision 0017.
+- **RC7 release (2026-12-05):** `v0.1.0-rc.7` published as a GitHub
+  pre-release and GHCR image, digest
+  `sha256:7df3c551ec9bd0e3ad3ca7217416f61106685c552bed00dc09204b930ac2e6fb`.
+  Storage consolidation, logical identity/planner, AVIF and the CWA exchange
+  adapter were published; not deployed. See `docs/release-0.1.0-rc.7.md`.
+
 - **Phase 1 accepted:** the two Phase 1 PoC KFX files passed physical Kindle
   Guided View (12th-gen Paperwhite Signature, firmware 5.20.2.0.1,
   non-jailbroken), user-reported via the coordinator. See

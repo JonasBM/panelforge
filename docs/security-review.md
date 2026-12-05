@@ -79,7 +79,8 @@ alone is a LAN baseline.
 - No built-in rate limiting or account lockout; put it behind the proxy/Ingress
   if exposed beyond a trusted LAN.
 - The built-in session login is a LAN baseline; use TLS termination at the
-  private reverse proxy and set `PANELFORGE_SECURE_COOKIES=true` there.
+  private reverse proxy and enable the Secure-cookie setting under
+  **Settings → Security**.
 - No email-based password reset exists; reset requires local console access or
   an authenticated password change.
 - The service does not enforce a CSP, but templates are autoescaped and editor

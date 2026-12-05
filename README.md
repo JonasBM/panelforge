@@ -112,10 +112,13 @@ docker run -d --name panelforge \
 ```
 
 `latest` follows the latest tested release. Pin a version-specific tag such as
-`v0.1.0-rc.7` for reproducible deployments and rollback. Open `http://host:8080`.
+`v0.1.0-rc.8` for reproducible deployments and rollback. Open `http://host:8080`.
 The first run is discovery-only; set automation in
-Settings. The default installation uses a first-run administrator account and
+Settings. Detector, inference, review, metadata, CWA and session policy are
+application settings saved in `/config`, not container environment defaults.
+The default installation uses a first-run administrator account and
 Argon2id password login. See
+[docs/configuration.md](docs/configuration.md),
 [docs/operations.md](docs/operations.md), [docs/storage.md](docs/storage.md) and
 [docs/api.md](docs/api.md).
 

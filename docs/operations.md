@@ -24,28 +24,31 @@ an automation policy. Default is discovery only.
 
 ## 2. Configuration
 
-- `ServiceSettings` defaults: `/config`, `/panelforge/Books`, `/panelforge/Metadata`, `/work`,
-  library `/input/manga` (default direction `rtl`).
-- Environment overrides: `PANELFORGE_CONFIG`, `PANELFORGE_OUTPUT`,
-  `PANELFORGE_METADATA`, `PANELFORGE_WORK`, `PANELFORGE_PORT`,
-  `PANELFORGE_HOST`, `PANELFORGE_LOG_LEVEL`,
-  `PANELFORGE_SESSION_HOURS`, `PANELFORGE_SECURE_COOKIES`,
-  `PANELFORGE_DETECTOR`, `PANELFORGE_INFERENCE_BACKEND`,
-  `PANELFORGE_INFERENCE_DEVICE`, `PANELFORGE_ALLOW_SOFTWARE_VULKAN`,
-  `PANELFORGE_INFERENCE_FALLBACK_CPU`, `PANELFORGE_MODEL_DIR`,
-  `PANELFORGE_REVIEW_POLICY` (`require` default, `warn`, `full-page`),
-  `PANELFORGE_FRAMING` (`adaptive` default, `legacy`),
-  `PANELFORGE_METADATA_ENRICH` (off by default),
-  `PANELFORGE_MANGARR_URL`, `PANELFORGE_MANGARR_API_KEY` (environment-only).
-  `PANELFORGE_CWA_ENABLED`, `PANELFORGE_CWA_EXCHANGE_DIR` (integration off by
-  default). RC6 CWA installer variables are ignored and disable the old
-  configuration path on load.
-- Persistent settings: `/config/settings.json` (0600). It contains libraries,
-  automation, scan interval, retention, session duration and profile. Legacy
-  `PANELFORGE_AUTH_TOKEN` remains environment-only and is never persisted.
-- Library paths/token are normally changed through the settings API
-  (`PUT /api/settings`) or by editing the file while the service is stopped.
+- Infrastructure (mounts, host port, PUID/PGID, timezone, resource limits and
+  optional `/dev/dri`) is set in the container template/compose file.
+- Application behaviour is saved in `/config/settings.json` (0600) and changed
+  in the WebUI: detector, review policy, framing, inference backend,
+  software-Vulkan permission, session lifetime, secure cookies, metadata
+  enrichment, Mangarr URL, CWA integration, automation and library direction.
+- Built-in defaults: `/config`, `/panelforge/Books`,
+  `/panelforge/Metadata`, `/work`, `/models`, `/input/manga` (direction `rtl`),
+  detector `multipass`, inference `onnx-cpu`, review `require`, framing
+  `adaptive`, sessions 12 hours, secure cookies off, metadata and CWA off.
+- Legacy environment variables seed a brand-new installation only (no
+  `settings.json`). Once the file exists, the saved settings are authoritative;
+  changing an application environment variable does not override them.
+- Runtime secrets stay deployment-injected and are never persisted:
+  `PANELFORGE_AUTH_TOKEN` (legacy Basic token), `PANELFORGE_MANGARR_API_KEY`,
+  and `PANELFORGE_SETUP_TOKEN` (first-run setup). The Mangarr URL is a normal
+  saved setting and must not embed credentials.
+- RC6 CWA installer variables are ignored and disable the old configuration
+  path on load.
+- Library direction and automation are edited in Settings; library paths are
+  changed through `PUT /api/settings` or by editing the file while stopped.
 - Do not hardcode host paths in application logic.
+
+See [configuration.md](configuration.md) for the full ownership table and
+migration behavior.
 
 Settings updates via API are validated; duplicate ids/paths and invalid
 directions/ports are rejected. Enabling full-library automation without

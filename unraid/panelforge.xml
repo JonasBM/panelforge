@@ -61,43 +61,10 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
           Type="Variable" Display="always" Required="true" Mask="false">100</Config>
   <Config Name="Timezone" Target="TZ" Default="America/Sao_Paulo" Mode="" Description="Container timezone"
           Type="Variable" Display="always" Required="false" Mask="false">America/Sao_Paulo</Config>
-  <Config Name="Secure cookies" Target="PANELFORGE_SECURE_COOKIES" Default="false" Mode=""
-          Description="Set true when PanelForge is served through HTTPS. Administrator setup/login uses a persistent session cookie; no plaintext token is stored in this template."
-          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
-  <Config Name="Session hours" Target="PANELFORGE_SESSION_HOURS" Default="12" Mode=""
-          Description="Administrator session lifetime in hours (1-168)."
-          Type="Variable" Display="advanced" Required="false" Mask="false">12</Config>
-  <Config Name="Port (application)" Target="PANELFORGE_PORT" Default="8080" Mode=""
-          Description="Application listen port inside the container (keep in sync with the WebUI port mapping)."
-          Type="Variable" Display="advanced" Required="false" Mask="false">8080</Config>
-  <Config Name="Detector" Target="PANELFORGE_DETECTOR" Default="multipass" Mode=""
-          Description="multipass (recommended), kumiko, model or hybrid"
-          Type="Variable" Display="advanced" Required="false" Mask="false">kumiko</Config>
-  <Config Name="Review policy" Target="PANELFORGE_REVIEW_POLICY" Default="require" Mode=""
-          Description="require (default; hold KFX until pages are approved), warn (publish with warnings) or full-page (safe fallback for unresolved pages)."
-          Type="Variable" Display="advanced" Required="false" Mask="false">require</Config>
-  <Config Name="Inference backend" Target="PANELFORGE_INFERENCE_BACKEND" Default="onnx-cpu" Mode=""
-          Description="Model backend: onnx-cpu (baseline), ncnn-cpu, ncnn-vulkan or auto"
-          Type="Variable" Display="advanced" Required="false" Mask="false">onnx-cpu</Config>
-  <Config Name="Metadata enrichment" Target="PANELFORGE_METADATA_ENRICH" Default="false" Mode=""
-          Description="Enable optional Mangarr/AniList/MangaUpdates enrichment. Off by default."
-          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
-  <Config Name="Mangarr URL" Target="PANELFORGE_MANGARR_URL" Default="" Mode=""
-          Description="Mangarr public API base URL, e.g. http://mangarr:3000. Do not embed credentials."
-          Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Mangarr API key" Target="PANELFORGE_MANGARR_API_KEY" Default="" Mode=""
-          Description="Mangarr API key (X-Api-Key). Stored in the Unraid template, shown masked, and never persisted by PanelForge. Protect Unraid config backups; rotate if exposed."
+  <Config Name="Mangarr API key (secret)" Target="PANELFORGE_MANGARR_API_KEY" Default="" Mode=""
+          Description="Optional runtime secret for the Mangarr API (X-Api-Key). Inject it here or with an external secret mechanism; PanelForge never persists or returns it. Configure the Mangarr URL and enrichment in Settings."
           Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
-  <Config Name="CWA integration" Target="PANELFORGE_CWA_ENABLED" Default="false" Mode=""
-          Description="Enable the optional KFX handoff to CWA. Requires the shared path mappings and CWA settings documented in docs/cwa-integration.md. Off by default."
-          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
-  <Config Name="CWA exchange directory" Target="PANELFORGE_CWA_EXCHANGE_DIR" Default="/exchange" Mode=""
-          Description="PanelForge-side path mapped to /cwa-book-ingest/panelforge inside CWA. No CWA config, library or database access."
-          Type="Variable" Display="advanced" Required="false" Mask="false">/exchange</Config>
-  <Config Name="Allow software Vulkan" Target="PANELFORGE_ALLOW_SOFTWARE_VULKAN" Default="false" Mode=""
-          Description="Allow Lavapipe/software Vulkan. Leave false to fall back to CPU unless a hardware GPU is available."
-          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
-  <Config Name="Default manga direction" Target="PANELFORGE_INPUT_MANGA" Default="/input/manga" Mode=""
-          Description="Default manga library path (also configurable in settings.json)."
-          Type="Variable" Display="advanced" Required="false" Mask="false">/input/manga</Config>
+  <Config Name="Optional AMD render device" Target="/dev/dri" Default="" Mode=""
+          Description="Optional /dev/dri render device for NCNN Vulkan. Leave empty for CPU-only operation; no privileged mode, ROCm or /dev/kfd."
+          Type="Device" Display="advanced" Required="false" Mask="false"></Config>
 </Container>
