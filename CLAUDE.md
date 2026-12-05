@@ -24,8 +24,10 @@ page per panel.
   evidence, with unresolved sources retained and not queueable. Series aliases
   and verified provider IDs are applied; the special-edition booklet keeps its
   parent series. Planner pages expose ready/status filters and only ready items
-  can be queued. A 2,621-book plan renders in ~72 ms. See decision 0021 and
-  `docs/release-0.1.0-rc.12.md`.
+  can be queued. A 2,621-book plan renders in ~72 ms. Published as
+  `v0.1.0-rc.12` (GHCR digest
+  `sha256:00f193ccecfabc62a0c96d66f987d61dc0b36ca42690265cd686dbcd14e15926`).
+  See decision 0021 and `docs/release-0.1.0-rc.12.md`.
 
 - **RC11 planner/credentials (2026-12-05):** fixed `/plan` HTML 500 caused by
   Jinja resolving `plan.items` to the dict method; plan templates use explicit

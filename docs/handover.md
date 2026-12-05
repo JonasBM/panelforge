@@ -7,8 +7,10 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 - **RC12 canonical planning (2026-12-05):** exact canonical volume/chapter
   identities, Mangarr membership/status validation (including HxH 38), safe
   full/split overlap resolution, series aliases/verified IDs and planner
-  ready/status filters. Unresolved items cannot be queued. See decision 0021
-  and `docs/release-0.1.0-rc.12.md`.
+  ready/status filters. Unresolved items cannot be queued. Published as
+  `v0.1.0-rc.12` (GHCR digest
+  `sha256:00f193ccecfabc62a0c96d66f987d61dc0b36ca42690265cd686dbcd14e15926`).
+  See decision 0021 and `docs/release-0.1.0-rc.12.md`.
 
 - **RC11 planner and credentials (2026-12-05):** `/plan` uses explicit dict-key
   access (the Jinja `plan.items` collision caused a production 500) and has

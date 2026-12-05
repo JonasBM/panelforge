@@ -1,6 +1,15 @@
 # PanelForge v0.1.0-rc.12 — canonical planning and membership validation
 
-Project version: `0.1.0rc12`. Status: **implementation review candidate.**
+Project version: `0.1.0rc12`. Status: **published as a GitHub pre-release and
+public GHCR image.**
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.12` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.12` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Source commit | `3076fba` |
+| Published digest | `sha256:00f193ccecfabc62a0c96d66f987d61dc0b36ca42690265cd686dbcd14e15926` |
 
 ## 1. Canonical publication identities
 
@@ -74,6 +83,9 @@ Project version: `0.1.0rc12`. Status: **implementation review candidate.**
   - no automatic conversion, archives byte-identical, credentials survived
     recreation.
 - Planner benchmark with 2,621 synthetic books: plan ~40 ms, `/plan` ~72 ms.
+- Final image built; version and `latest` share digest
+  `sha256:00f193ccecfabc62a0c96d66f987d61dc0b36ca42690265cd686dbcd14e15926`
+  after build-test passed.
 
 ## 7. Not changed
 
