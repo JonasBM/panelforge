@@ -73,10 +73,14 @@ container with `--user`, the entrypoint leaves the unprivileged UID alone.
 
 Do not let PanelForge change ownership or permissions of the source library.
 
-## Optional AMD iGPU / model inference
+## Optional GPU (Vulkan) acceleration
 
 PanelForge defaults to the CPU CV detector. A candidate specialist model is
 bundled under `/models`; to exercise the optional NCNN Vulkan backend:
+
+The public template intentionally has no preconfigured device field. An empty
+optional Device mapping can make Unraid generate `--device=''`, which fails
+container creation. Add the mapping only on hosts that need it:
 
 1. In the Unraid Docker WebUI, add a **Device** mapping for
    `/dev/dri/renderD128` to the container. Do not use privileged mode, ROCm,
@@ -86,11 +90,11 @@ bundled under `/models`; to exercise the optional NCNN Vulkan backend:
 3. In **Settings → Detection and inference**, choose the `model` (or `hybrid`)
    detector and the `ncnn-vulkan` backend, or use the container console to run:
    `panelforge inference-benchmark /input/manga --backends onnx-cpu,ncnn-vulkan --output /work/inference-benchmark`.
-4. Open **System** and verify that the Radeon 610M is reported as a hardware
-   Vulkan device and the selected backend is `ncnn-vulkan`. Lavapipe is
-   classified as software and is not auto-selected.
+4. Open **System** and verify that the GPU is reported as a hardware Vulkan
+   device and the selected backend is `ncnn-vulkan`. Lavapipe is classified as
+   software and is not auto-selected.
 5. Without a mapped/readable render node, the backend falls back to ONNX CPU.
-   The default template leaves the device unmapped.
+   CPU-only installations need no device mapping.
 
 The optional model does not change the storage contract: model files are
 inside the image and benchmark/report output goes under `/work`.

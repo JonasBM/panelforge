@@ -64,7 +64,4 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
   <Config Name="Mangarr API key (secret)" Target="PANELFORGE_MANGARR_API_KEY" Default="" Mode=""
           Description="Optional runtime secret for the Mangarr API (X-Api-Key). Inject it here or with an external secret mechanism; PanelForge never persists or returns it. Configure the Mangarr URL and enrichment in Settings."
           Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
-  <Config Name="Optional GPU device (Vulkan)" Target="/dev/dri" Default="" Mode=""
-          Description="Optional /dev/dri render device for NCNN Vulkan. Leave empty for CPU-only operation; no privileged mode, ROCm or /dev/kfd."
-          Type="Device" Display="advanced" Required="false" Mask="false"></Config>
 </Container>
