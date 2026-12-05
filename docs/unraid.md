@@ -56,7 +56,7 @@ tiering.
 1. Start the container and open the WebUI.
 2. Check the library path and default direction (`rtl` for the manga library)
    in Settings. These values persist in `/config/settings.json`.
-3. On first start, read `/config/setup-token` and complete `/setup` to create the administrator. No token is stored in the template.
+3. On first start, open the WebUI; the administrator creation page is shown automatically. No setup token is required.
 4. Run a scan. Books appear as `discovered`; **no conversion occurs by
    default**.
 5. Enable automation deliberately in Settings. `new` processes only files first
@@ -150,7 +150,7 @@ runtime is redesigned. No GPU, privileged mode or Docker socket is needed.
 
 | Symptom | Check |
 |---|---|
-| UI read-only / 403 | complete `/setup` or log in; read `/config/setup-token` on first run |
+| UI read-only / 403 | complete first-run `/setup` or log in |
 | No books | library mounted at `/input/manga`; file age > `min_file_age_seconds`; scan events |
 | Book stays discovered | automation disabled/manual; use Convert |
 | Vulkan requested, CPU used | render node not mapped/readable, or doctor fallback reason |

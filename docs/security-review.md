@@ -7,9 +7,11 @@ Date: 2026-12-03. Scope: FastAPI service, WebUI editor, service/worker, Docker.
 - Public endpoints are limited to `/health`, `/api/version` and the non-secret
   `/api/auth/status`.
 - Default authentication is an application-managed administrator account:
-  salted Argon2id password hash in `/config/auth.json` (0600), first-run setup
-  protected by a one-time `/config/setup-token` (0600), signed HttpOnly
+  salted Argon2id password hash in `/config/auth.json` (0600), automatic
+  first-run setup with no token or public registration, signed HttpOnly
   SameSite=Lax session cookies with expiration, and CSRF tokens on mutations.
+  Account creation is atomic; password changes and local resets invalidate all
+  existing sessions.
 - All mutation endpoints require either a session with a matching CSRF token or
   an explicitly configured legacy Basic token plus same-origin validation
   (`_require_write`).
@@ -39,13 +41,16 @@ and CSRF behavior are unchanged. No new environment variable is introduced.
 
 - Passwords are never stored in plaintext; only salted Argon2id hashes are
   written to `/config/auth.json` (0600).
-- The one-time setup token is written to `/config/setup-token` (0600) and
-  deleted after account creation. The setup screen requires it.
+- First-run setup requires username, password and confirmation; it has no token
+  file or environment variable. Once an administrator exists the setup endpoint
+  cannot create another account.
+- Password recovery is local-CLI only (`panelforge reset-password`), prompts
+  without echo and applies Argon2id. There is no unauthenticated HTTP reset.
 - The settings API masks the optional legacy token as `***`; the settings writer
   stores an empty token and never persists `PANELFORGE_AUTH_TOKEN`.
 - Passwords/hashes/tokens are not included in API JSON, KFX metadata, URLs or
   normal logs. Login failures use a generic error.
-- Session secrets and setup tokens are not exposed by the settings API.
+- Session secrets and administrator hashes are not exposed by the settings API.
 
 ## Files and paths
 

@@ -13,7 +13,7 @@
 &#13;
 This template runs the persistent service (WebUI + API + scanner + queue + worker). Discovered books are NOT converted by default: the first run is discovery-only. Enable automation deliberately in Settings; enabling full-library automation requires confirmation.&#13;
 &#13;
-On first start, open the WebUI and create the administrator account using the one-time setup token stored in `/config/setup-token` (read it from the appdata share/console). Passwords are stored only as salted Argon2id hashes. Direct USB/MTP transfer of generated KFX is supported; Send to Kindle is not required.&#13;
+On first start, open the WebUI and create the administrator account directly; no setup token is required. Passwords are stored only as salted Argon2id hashes. If the password is lost, run `panelforge reset-password` from the container console. Direct USB/MTP transfer of generated KFX is supported; Send to Kindle is not required.&#13;
 &#13;
 Optional ONNX/NCNN panel-model inference is CPU by default; Vulkan can use an optional /dev/dri render device when mapped in the WebUI. PanelForge never modifies the source library.&#13;
 &#13;

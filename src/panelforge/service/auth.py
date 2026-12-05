@@ -23,7 +23,9 @@ from .settings import ServiceSettings
 AUTH_SCHEMA = "panelforge.auth"
 AUTH_VERSION = 1
 SESSION_SECRET_FILE = "session-secret"
-SETUP_TOKEN_FILE = "setup-token"
+# RC8 and earlier used a one-time setup token. It is no longer generated; any
+# file left by an older installation is removed on startup.
+LEGACY_SETUP_TOKEN_FILE = "setup-token"
 AUTH_FILE = "auth.json"
 MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_LENGTH = 1024
@@ -32,13 +34,44 @@ SESSION_COOKIE = "panelforge_session"
 
 def _atomic_write(path: Path, data: str, mode: int = 0o600) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        previous = path.stat()
+    except OSError:
+        previous = None
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
     with tmp.open("w", encoding="utf-8") as fh:
         fh.write(data)
         fh.flush()
         os.fsync(fh.fileno())
     os.chmod(tmp, mode)
+    # A console command may run as root while the service runs as PUID/PGID.
+    # Preserve the existing file owner so the service can still read it.
+    if previous is not None:
+        try:
+            os.chown(tmp, previous.st_uid, previous.st_gid)
+        except OSError:
+            pass
     os.replace(tmp, path)
+
+
+def _exclusive_write(path: Path, data: str, mode: int = 0o600) -> None:
+    """Create ``path`` atomically, failing if it already exists.
+
+    A complete temporary file is hard-linked into place. ``os.link`` is atomic
+    and fails with ``FileExistsError`` when the target exists, so concurrent
+    first-run requests cannot both create an administrator.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, mode)
+        os.link(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def validate_password(password: str, *, enforce_strong: bool = True) -> None:
@@ -53,7 +86,7 @@ def validate_password(password: str, *, enforce_strong: bool = True) -> None:
 class AuthManager:
     def __init__(self, settings: ServiceSettings) -> None:
         self.settings = settings
-        self.root = settings.config_dir
+        self.root = Path(settings.config_dir)
         self.auth_path = self.root / AUTH_FILE
         self.hasher = PasswordHasher(
             time_cost=3, memory_cost=65536, parallelism=4, hash_len=32, salt_len=16
@@ -97,17 +130,13 @@ class AuthManager:
         return data
 
     def ensure_files(self) -> None:
-        """Create persistent session secret and, on first run, setup token."""
+        """Create the persistent session secret and remove obsolete tokens."""
         secret_path = self.root / SESSION_SECRET_FILE
         if not secret_path.is_file():
             _atomic_write(secret_path, secrets.token_urlsafe(48) + "\n")
-        if self.setup_required:
-            token_path = self.root / SETUP_TOKEN_FILE
-            env_token = os.environ.get("PANELFORGE_SETUP_TOKEN", "").strip()
-            if not token_path.is_file():
-                _atomic_write(token_path, (env_token or secrets.token_urlsafe(32)) + "\n")
-        elif (self.root / SETUP_TOKEN_FILE).is_file():
-            (self.root / SETUP_TOKEN_FILE).unlink(missing_ok=True)
+        # RC8 generated a one-time setup token. First-run setup no longer uses
+        # one, so remove any stale file without touching auth.json.
+        (self.root / LEGACY_SETUP_TOKEN_FILE).unlink(missing_ok=True)
 
     @property
     def session_secret(self) -> str:
@@ -121,23 +150,16 @@ class AuthManager:
         return value
 
     @property
-    def setup_token(self) -> str | None:
-        path = self.root / SETUP_TOKEN_FILE
+    def session_epoch(self) -> int:
+        record = self._load()
         try:
-            value = path.read_text(encoding="utf-8").strip()
-        except OSError:
-            return None
-        return value or None
-
-    def verify_setup_token(self, supplied: str) -> bool:
-        expected = self.setup_token
-        return bool(expected and supplied and hmac.compare_digest(str(supplied), expected))
+            return int((record or {}).get("session_epoch", 0))
+        except (TypeError, ValueError):
+            return 0
 
     def create_admin(
         self, username: str, password: str, *, enforce_strong_passwords: bool = True
     ) -> None:
-        if self.admin_exists:
-            raise InputError("administrator already exists")
         username = username.strip()
         if not username or len(username) > 64 or any(c.isspace() for c in username):
             raise InputError("username must be 1-64 characters without whitespace")
@@ -149,11 +171,15 @@ class AuthManager:
             "username": username,
             "password_hash": self.hasher.hash(password),
             "enforce_strong_passwords": bool(enforce_strong_passwords),
+            "session_epoch": 0,
             "created_at": now,
             "updated_at": now,
         }
-        _atomic_write(self.auth_path, json.dumps(payload, indent=2) + "\n")
-        (self.root / SETUP_TOKEN_FILE).unlink(missing_ok=True)
+        try:
+            _exclusive_write(self.auth_path, json.dumps(payload, indent=2) + "\n")
+        except FileExistsError as exc:
+            raise InputError("administrator already exists") from exc
+        (self.root / LEGACY_SETUP_TOKEN_FILE).unlink(missing_ok=True)
 
     def verify_password(self, username: str, password: str) -> bool:
         record = self._load()
@@ -163,6 +189,14 @@ class AuthManager:
             return self.hasher.verify(str(record["password_hash"]), password)
         except (VerifyMismatchError, InvalidHashError, VerificationError):
             return False
+
+    @staticmethod
+    def _next_epoch(record: dict[str, Any]) -> int:
+        try:
+            current = int(record.get("session_epoch", 0))
+        except (TypeError, ValueError):
+            current = 0
+        return current + 1
 
     def change_password(self, current_password: str, new_password: str) -> None:
         record = self._load()
@@ -174,6 +208,7 @@ class AuthManager:
             new_password, enforce_strong=self.enforce_strong_passwords
         )
         record["password_hash"] = self.hasher.hash(new_password)
+        record["session_epoch"] = self._next_epoch(record)
         record["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         _atomic_write(self.auth_path, json.dumps(record, indent=2) + "\n")
 
@@ -185,6 +220,7 @@ class AuthManager:
             new_password, enforce_strong=self.enforce_strong_passwords
         )
         record["password_hash"] = self.hasher.hash(new_password)
+        record["session_epoch"] = self._next_epoch(record)
         record["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         _atomic_write(self.auth_path, json.dumps(record, indent=2) + "\n")
 

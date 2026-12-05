@@ -5,10 +5,11 @@ The WebUI is server-rendered Jinja HTML (no Node.js runtime).
 
 ## 1. Authentication and exposure
 
-- Default: application-managed administrator. First run `/setup` requires the
-  one-time token from `/config/setup-token`; login creates an HttpOnly
-  SameSite=Lax session cookie. Passwords are stored only as salted Argon2id
-  hashes in `/config/auth.json` (0600).
+- Default: application-managed administrator. First run automatically shows
+  `/setup` and requires username, password and confirmation; no token is used.
+  Login creates an HttpOnly SameSite=Lax session cookie. Passwords are stored
+  only as salted Argon2id hashes in `/config/auth.json` (0600). Password
+  recovery is local-CLI only (`panelforge reset-password`).
 - Session mutations require `X-CSRF-Token` (API) or `_csrf` query parameter
   (WebUI forms). Logout and password change are POST-only.
 - Explicit `PANELFORGE_AUTH_TOKEN` remains supported for legacy HTTP Basic

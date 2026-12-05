@@ -10,8 +10,8 @@ PanelForge separates deployment infrastructure from application behaviour.
   library direction. They are saved in `/config/settings.json` (mode 0600) and
   edited through the WebUI or `PUT /api/settings`.
 - **Runtime secrets** are deployment-injected and never persisted:
-  `PANELFORGE_AUTH_TOKEN` (legacy Basic token), `PANELFORGE_MANGARR_API_KEY`,
-  and `PANELFORGE_SETUP_TOKEN` (first-run only).
+  `PANELFORGE_AUTH_TOKEN` (legacy Basic token) and
+  `PANELFORGE_MANGARR_API_KEY`.
 
 ## Application settings and defaults
 
@@ -80,6 +80,5 @@ the host port mapping.
 - `PANELFORGE_MANGARR_API_KEY` — optional, masked in the Unraid template or
   supplied by an external secret mechanism. Never written to settings or logs.
 - `PANELFORGE_AUTH_TOKEN` — optional legacy Basic token, environment-only.
-- `PANELFORGE_SETUP_TOKEN` — optional first-run setup token.
 
 No password, API key, token or session secret is written to `settings.json`.

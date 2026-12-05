@@ -112,12 +112,14 @@ docker run -d --name panelforge \
 ```
 
 `latest` follows the latest tested release. Pin a version-specific tag such as
-`v0.1.0-rc.8` for reproducible deployments and rollback. Open `http://host:8080`.
+`v0.1.0-rc.9` for reproducible deployments and rollback. Open `http://host:8080`.
 The first run is discovery-only; set automation in
 Settings. Detector, inference, review, metadata, CWA and session policy are
 application settings saved in `/config`, not container environment defaults.
-The default installation uses a first-run administrator account and
-Argon2id password login. See
+The default installation shows the administrator creation page automatically on
+first run; no setup token is required. Passwords use Argon2id login, and
+`panelforge reset-password` provides local recovery from the container console.
+See
 [docs/configuration.md](docs/configuration.md),
 [docs/operations.md](docs/operations.md), [docs/storage.md](docs/storage.md) and
 [docs/api.md](docs/api.md).
@@ -272,7 +274,7 @@ installation.
 - [docs/cwa-integration.md](docs/cwa-integration.md) — exchange handoff, CWA adapter, independent metadata-reader plugin, outbox and acceptance evidence
 - [docs/metadata-pilot.md](docs/metadata-pilot.md) — Fullmetal Alchemist Vol. 06 local pilot
 - [docs/install.md](docs/install.md) — public beta installation, Unraid/CA, Docker and upgrade guidance
-- [docs/auth.md](docs/auth.md) — first-run setup, Argon2id login, sessions, CSRF and password reset
+- [docs/auth.md](docs/auth.md) — automatic first-run setup, Argon2id login, sessions, CSRF and local password reset
 - [docs/cover-thumbnail-test.md](docs/cover-thumbnail-test.md) — PDOC cover thumbnail and stable identifier fix
 - [docs/research.md](docs/research.md) — verified upstream findings and licences
 - [docs/kfx-guided-view.md](docs/kfx-guided-view.md) — panel fragment structure

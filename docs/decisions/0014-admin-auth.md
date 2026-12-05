@@ -1,6 +1,7 @@
 # 0014 — Application-managed administrator authentication
 
-- Status: implemented for v0.1.0-rc.2
+- Status: implemented for v0.1.0-rc.2; setup-token portion superseded by
+  decision 0018 (tokenless setup, RC9)
 - Date: 2026-12-03
 
 ## Context

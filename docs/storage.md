@@ -45,9 +45,9 @@ path, a default direction (`ltr`/`rtl`) and an automation policy.
 ```
 
 `settings.json` is chmod 0600 and does not contain the legacy auth token.
-`auth.json` (Argon2id hash), `session-secret` and one-time `setup-token` live in
-`/config` with mode 0600. Database and
-settings backups live in `backups/` when created with the CLI.
+`auth.json` (Argon2id hash) and `session-secret` live in `/config` with mode
+0600. Obsolete `setup-token` files from older releases are removed on startup.
+Database and settings backups live in `backups/` when created with the CLI.
 
 Do not put books, extracted pages or preview collections under `/config`.
 

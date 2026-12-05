@@ -14,6 +14,15 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC9 tokenless setup (2026-12-05):** first-run setup is shown automatically
+  when no administrator exists and requires only username/password/confirmation.
+  Setup tokens and `PANELFORGE_SETUP_TOKEN` are removed; creation is atomic;
+  `/setup` is disabled after creation. `panelforge reset-password` is
+  interactive, updates the Argon2id hash, bumps the session epoch and signs out
+  all existing sessions without restart. Existing administrators are preserved
+  and obsolete setup-token files are removed. See `docs/auth.md`, decision 0018
+  and `docs/release-0.1.0-rc.9.md`.
+
 - **RC8 configuration ownership (2026-12-05):** Docker configuration is limited
   to deployment infrastructure (mounts, host port, PUID/PGID, timezone,
   resource limits, optional `/dev/dri`, masked Mangarr secret). Detector,

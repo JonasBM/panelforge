@@ -10,24 +10,30 @@ the Unraid template, the settings API or logs.
 |---|---|
 | No administrator and no legacy token | Setup required. UI redirects to `/setup`; API reads return 401 and writes 403 until an administrator exists. |
 | Administrator exists | Login required for the WebUI; session cookie authentication for reads/writes. |
-| `PANELFORGE_AUTH_TOKEN` explicitly set | Legacy HTTP Basic compatibility: the token remains valid for API/UI writes. No setup token is generated. Existing token deployments are not broken. |
+| `PANELFORGE_AUTH_TOKEN` explicitly set | Legacy HTTP Basic compatibility: the token remains valid for API/UI writes. Existing token deployments are not broken. |
 | Administrator plus legacy token | Both are accepted; session login is available and Basic token remains valid. |
 
 ## First-run setup
 
-At first startup `AuthManager` creates:
+At first startup `AuthManager` creates only:
 
-- `/config/session-secret` — persistent session-signing key, mode 0600;
-- `/config/setup-token` — one-time token, mode 0600, only while setup is pending.
+- `/config/session-secret` — persistent session-signing key, mode 0600.
 
-Open `/setup`, read the token from `/config/setup-token` (appdata share or
-container console), and create the administrator. The token is required to
-create the account; an unauthenticated or wrong-token request cannot create an
-administrator. The token file is deleted after success.
+When no administrator exists (and no legacy token is configured), opening the
+WebUI automatically shows `/setup`. No setup token is generated, stored or read
+from the environment. The form requires username, password and password
+confirmation.
 
-The password must be at least 12 characters. Only an Argon2id hash (salted,
-time cost 3, memory 64 MiB, parallelism 4) is written to `/config/auth.json`.
-The file is mode 0600 and is never returned by the settings API.
+Account creation is atomic: the complete `auth.json` is created with an
+exclusive hard link, so concurrent first-run requests can create only one
+administrator. Once an administrator exists, `/setup` redirects to `/login` and
+cannot create another account.
+
+The password must be at least 12 characters unless the strong-password policy
+is disabled on the setup form. Only an Argon2id hash (salted, time cost 3,
+memory 64 MiB, parallelism 4) is written to `/config/auth.json`. The file is
+mode 0600 and is never returned by the settings API. Any obsolete
+`/config/setup-token` file from RC8 or earlier is removed on startup.
 
 ## Login, cookies and CSRF
 
@@ -38,7 +44,9 @@ The file is mode 0600 and is never returned by the settings API.
     **Settings → Security**;
   - `Secure` when the saved secure-cookie setting is enabled (use behind
     HTTPS), also editable in **Settings → Security**.
-- The session contains an expiration timestamp and a random CSRF token.
+- The session contains an expiration timestamp, a random CSRF token and the
+  authentication epoch. A password change or local reset increments the epoch,
+  so every existing session is rejected on its next request.
 - Every session-authenticated mutation requires `X-CSRF-Token` (API) or the
   `_csrf` query parameter (WebUI forms). Basic legacy-token writes do not use
   the cookie and retain the existing same-origin/token checks.
@@ -64,24 +72,34 @@ The administrator policy is persisted in `auth.json` as
 
 ## Password reset
 
-There is no email or external reset service. Use the local CLI with console
-access and an interactive hidden prompt:
+There is no email, HTTP endpoint or external reset service. Use the local CLI
+from the existing container console:
 
 ```bash
 panelforge reset-password --config-dir /config
-# or inside the container:
-docker exec -it panelforge panelforge reset-password --config-dir /config
 ```
 
-The command verifies an administrator exists, prompts twice without echoing,
-and replaces only the Argon2id hash. Existing sessions remain valid until their
-cookie expiration; restart the container to invalidate all sessions immediately
-if needed.
+The command:
+
+- requires an existing administrator account;
+- prompts twice for the new password without echoing it;
+- applies the current strong-password policy and Argon2id hashing;
+- increments the authentication epoch so every existing session is invalidated
+  immediately, without restarting or recreating the container;
+- writes only `/config/auth.json`; settings, books, metadata and conversion
+  state are untouched;
+- never reopens public account registration.
+
+There is no unauthenticated password-reset route in the HTTP API.
 
 ## Persistence, upgrades and migration
 
-- `/config/auth.json`, `/config/session-secret` and `/config/setup-token` are on
-  persistent storage and survive restarts and image upgrades.
+- `/config/auth.json` and `/config/session-secret` are on persistent storage and
+  survive restarts, container recreation and image upgrades.
+- Existing administrator accounts are preserved; an older `auth.json` without
+  a `session_epoch` is treated as epoch 0.
+- Obsolete `/config/setup-token` files from RC8 and earlier are removed on
+  startup without touching the administrator account.
 - The legacy `PANELFORGE_AUTH_TOKEN` is read only from the environment; the
   settings writer explicitly stores an empty token and never persists it.
 - To migrate from legacy token auth: remove `PANELFORGE_AUTH_TOKEN`, keep
@@ -93,7 +111,9 @@ if needed.
 
 ## Tests
 
-Python service tests cover setup-token rejection, account creation, Argon2id
-hash storage, session cookie flags, CSRF rejection, password change, logout,
-login, legacy token compatibility and local password reset. The Playwright
-`tests/browser/auth_check.mjs` covers the real setup/login/password/logout flow.
+Python service tests cover automatic first-run setup without a token, atomic
+concurrent account creation, Argon2id hash storage, setup disabled after
+creation, existing-installation migration, session cookie flags, CSRF
+rejection, password change/reset session invalidation, logout, login and legacy
+token compatibility. The Playwright `tests/browser/auth_check.mjs` covers the
+real setup/login/password/logout flow.

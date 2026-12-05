@@ -38,9 +38,9 @@ an automation policy. Default is discovery only.
   `settings.json`). Once the file exists, the saved settings are authoritative;
   changing an application environment variable does not override them.
 - Runtime secrets stay deployment-injected and are never persisted:
-  `PANELFORGE_AUTH_TOKEN` (legacy Basic token), `PANELFORGE_MANGARR_API_KEY`,
-  and `PANELFORGE_SETUP_TOKEN` (first-run setup). The Mangarr URL is a normal
-  saved setting and must not embed credentials.
+  `PANELFORGE_AUTH_TOKEN` (legacy Basic token) and
+  `PANELFORGE_MANGARR_API_KEY`. The Mangarr URL is a normal saved setting and
+  must not embed credentials.
 - RC6 CWA installer variables are ignored and disable the old configuration
   path on load.
 - Library direction and automation are edited in Settings; library paths are
@@ -266,10 +266,11 @@ See [panel-editor.md](panel-editor.md).
 
 ## 9. Security model
 
-- Application-managed administrator: first-run `/setup` with a one-time
-  `/config/setup-token`, Argon2id password hash, login sessions with HttpOnly
-  SameSite=Lax cookies, expiry and CSRF tokens. Legacy HTTP Basic token remains
-  optional for explicitly configured installations; it is not stored in
+- Application-managed administrator: first-run `/setup` is shown
+  automatically and requires no token; Argon2id password hash, login sessions
+  with HttpOnly SameSite=Lax cookies, expiry and CSRF tokens. Password changes
+  and local CLI resets invalidate existing sessions. Legacy HTTP Basic token
+  remains optional for explicitly configured installations; it is not stored in
   `settings.json`.
 - Public `/health` and `/api/version` only.
 - Downloads and previews resolve database-recorded paths under `/panelforge/Books`
@@ -284,7 +285,7 @@ See [panel-editor.md](panel-editor.md).
 
 | Symptom | Check |
 |---|---|
-| UI 401 | complete first-run `/setup` or log in; read `/config/setup-token` |
+| UI 401 | complete first-run `/setup` or log in |
 | Write buttons disabled/403 | log in as administrator or complete `/setup` |
 | No books discovered | library path mounted at `/input/manga`; file older than `min_file_age_seconds`; scan errors in events |
 | Book stays `discovered` | automation disabled or policy `manual`; use Convert |

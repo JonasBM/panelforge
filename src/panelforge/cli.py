@@ -468,7 +468,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         except PanelForgeError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return EXIT_ERROR
-        print("administrator password updated")
+        print("administrator password updated; existing sessions signed out")
         return EXIT_OK
 
     if args.command == "serve":

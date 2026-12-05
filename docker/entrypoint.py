@@ -72,7 +72,7 @@ def main() -> int:
     subcommands = {
         "inspect", "detect", "preview", "export", "convert", "validate", "batch",
         "doctor", "serve", "scan", "worker", "backup", "reindex",
-        "inference-benchmark",
+        "reset-password", "inference-benchmark",
     }
     if argv[0].startswith("-") or argv[0] in subcommands:
         # `docker run panelforge:test doctor --json` should behave like the CLI.

@@ -25,8 +25,7 @@ redundant internal path variables.
    an existing settings file. `PANELFORGE_CONFIG` remains the config-directory
    override for the service/CLI.
 4. Credentials are runtime-injected and never persisted:
-   `PANELFORGE_AUTH_TOKEN`, `PANELFORGE_MANGARR_API_KEY` and
-   `PANELFORGE_SETUP_TOKEN`.
+   `PANELFORGE_AUTH_TOKEN` and `PANELFORGE_MANGARR_API_KEY`.
 5. Internal paths keep built-in container defaults (`/config`,
    `/panelforge/Books`, `/panelforge/Metadata`, `/work`, `/models`,
    `/input/manga`, `/exchange`). The image listens on 8080; only the host port

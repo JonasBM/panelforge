@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.8`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.9`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -12,7 +12,7 @@ WebUI (Docker → Add Container → template URL) or use the Docker command belo
 
 1. Use `https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge.xml`
    as the beta template.
-2. On first start, read `/config/setup-token` from the appdata share and complete `/setup` to create the administrator; no plaintext password belongs in the template.
+2. On first start, open the WebUI; the administrator creation page is shown automatically. No setup token is required or created.
 3. Map:
    - `/config` → persistent appdata
    - `/input/manga` → your source library (read-only)
@@ -52,10 +52,12 @@ automation and session policy are configured in the WebUI and saved in
 
 The container runs as PUID/PGID 99/100 by default when started as root; when
 started with `--user`, those values are left alone. Mounts must be writable by
-that identity. The source mount is read-only. On first start, read the one-time
-`/config/setup-token` and complete `/setup`; passwords are stored only as Argon2id
-hashes. Existing installations may still set `PANELFORGE_AUTH_TOKEN` explicitly
-for legacy HTTP Basic compatibility.
+that identity. The source mount is read-only. On first start, open the WebUI
+and create the administrator account; passwords are stored only as Argon2id
+hashes. If the administrator password is lost, run
+`panelforge reset-password` from the container console. Existing installations
+may still set `PANELFORGE_AUTH_TOKEN` explicitly for legacy HTTP Basic
+compatibility.
 
 Open `http://<host>:8080/`, complete `/setup` if this is a new installation, and
 log in with the administrator account. The session cookie is HttpOnly and

@@ -3,11 +3,10 @@
 {% block content %}
 <div class="panel auth-panel">
   <h1>Create administrator</h1>
-  <p class="muted">First run only. The setup token is stored in <code>{{ setup_token_path }}</code> on the persistent configuration volume (mode 0600).</p>
+  <p class="muted">First run only. Create the administrator account for this PanelForge installation.</p>
   {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
   <form method="post" action="/setup">
-    <p><label>Setup token <input name="setup_token" autocomplete="one-time-code" required autofocus></label></p>
-    <p><label>Username <input name="username" value="admin" autocomplete="username" required></label></p>
+    <p><label>Username <input name="username" value="admin" autocomplete="username" required autofocus></label></p>
     <p><label>Password <input type="password" name="password" autocomplete="new-password" required></label></p>
     <p><label>Confirm password <input type="password" name="confirm" autocomplete="new-password" required></label></p>
     <input type="hidden" name="enforce_strong_passwords_present" value="1">

@@ -191,7 +191,13 @@ def _session_user(request: Request) -> str | None:
         return None
     expires = float(session.get("exp", 0) or 0)
     if session.get("user") and expires >= time.time():
-        return str(session["user"])
+        try:
+            expected = request.app.state.ctx.auth.session_epoch
+            actual = int(session.get("epoch", 0))
+        except Exception:
+            expected = actual = 0
+        if actual == expected:
+            return str(session["user"])
     if session:
         session.clear()
     return None
@@ -270,8 +276,8 @@ def create_app(
     auth.ensure_files()
     if auth.setup_required:
         log.warning(
-            "administrator setup required; read the one-time setup token from %s",
-            settings.config_dir / "setup-token",
+            "administrator setup required; open the WebUI to create the "
+            "administrator account"
         )
     db = Database(settings.db_path)
     db.migrate()
@@ -375,6 +381,7 @@ def create_app(
         request.session["exp"] = time.time() + int(
             ctx.settings.session_hours * 3600
         )
+        request.session["epoch"] = auth.session_epoch
 
     def render(request: Request, name: str, active: str, **context: Any) -> HTMLResponse:
         session_user = _session_user(request)
@@ -451,11 +458,7 @@ def create_app(
             return RedirectResponse("/login", status_code=303)
         if auth.legacy_token:
             return RedirectResponse("/", status_code=303)
-        return render(
-            request, "setup.html", "login",
-            setup_token_path=str(ctx.settings.config_dir / "setup-token"),
-            error=None,
-        )
+        return render(request, "setup.html", "login", error=None)
 
     @app.post("/setup", response_class=HTMLResponse)
     async def ui_setup_post(request: Request) -> HTMLResponse:
@@ -470,9 +473,7 @@ def create_app(
             or form.get("enforce_strong_passwords") is not None
         )
         error = None
-        if not auth.verify_setup_token(str(form.get("setup_token", ""))):
-            error = "Invalid setup token. Read it from the setup-token file in /config."
-        elif password != confirm:
+        if password != confirm:
             error = "Passwords do not match."
         else:
             try:
@@ -480,15 +481,15 @@ def create_app(
                     username, password, enforce_strong_passwords=enforce
                 )
             except Exception as exc:
+                # Concurrent first-run requests race on the atomic auth.json
+                # creation. The loser must never show a second registration.
+                if auth.admin_exists:
+                    return RedirectResponse("/login", status_code=303)
                 error = str(exc)
             else:
                 _login_session(request, auth.username or username)
                 return RedirectResponse("/", status_code=303)
-        return render(
-            request, "setup.html", "login",
-            setup_token_path=str(ctx.settings.config_dir / "setup-token"),
-            error=error,
-        )
+        return render(request, "setup.html", "login", error=error)
 
     @app.get("/login", response_class=HTMLResponse)
     def ui_login(request: Request) -> HTMLResponse:
@@ -552,7 +553,7 @@ def create_app(
                 error = str(exc)
             else:
                 _login_session(request, auth.username or "")
-                message = "Password changed. Other sessions remain valid until expiry."
+                message = "Password changed. Other sessions have been signed out."
         return render(
             request, "account.html", "account",
             error=error, message=message, admin_exists=auth.admin_exists,

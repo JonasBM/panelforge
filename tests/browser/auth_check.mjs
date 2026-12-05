@@ -2,22 +2,23 @@ import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 
 const base = process.env.PANELFORGE_URL || "http://127.0.0.1:8098";
-const setupToken = process.env.PANELFORGE_SETUP_TOKEN;
 const password = process.env.PANELFORGE_ADMIN_PASSWORD || "correct horse battery";
 const newPassword = process.env.PANELFORGE_NEW_PASSWORD || "a newer long password";
 const shots = process.env.PANELFORGE_SHOTS || "/tmp/panelforge-auth-shots";
-if (!setupToken) throw new Error("set PANELFORGE_SETUP_TOKEN (read from /config/setup-token)");
 mkdirSync(shots, { recursive: true });
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
 const page = await context.newPage();
 
-await page.goto(`${base}/setup`, { waitUntil: "networkidle" });
+// With no administrator, the root automatically shows first-run setup.
+await page.goto(`${base}/`, { waitUntil: "networkidle" });
+if (!(await page.locator('h1:has-text("Create administrator")').count())) {
+  throw new Error("first-run setup page was not shown automatically");
+}
 if (!(await page.isChecked('input[name="enforce_strong_passwords"]'))) {
   throw new Error("strong-password policy is not enabled by default");
 }
-await page.fill('input[name="setup_token"]', setupToken);
 await page.fill('input[name="username"]', "admin");
 await page.fill('input[name="password"]', password);
 await page.fill('input[name="confirm"]', password);
