@@ -23,8 +23,9 @@ redundant internal path variables.
 3. There are no application-behaviour environment variables.
    `PANELFORGE_CONFIG` remains the config-directory override for the
    service/CLI.
-4. The only runtime-injected secret is `PANELFORGE_MANGARR_API_KEY`; it is
-   never persisted.
+4. Application-owned credentials (the Mangarr API key) are stored in
+   `/config/credentials.json` (0600) and edited in the WebUI; they are never
+   returned by the settings API or rendered in HTML.
 5. Internal paths keep built-in container defaults (`/config`,
    `/panelforge/Books`, `/panelforge/Metadata`, `/work`, `/models`,
    `/input/manga`, `/exchange`). The image listens on 8080; only the host port

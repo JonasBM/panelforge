@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -93,20 +94,27 @@ class Plan:
     unknown: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
+        counts = {
+            "items": len(self.items),
+            "virtual_volumes": 0,
+            "volumes": 0,
+            "chapters": 0,
+            "specials": 0,
+            "ambiguous": 0,
+        }
+        for item in self.items:
+            if item.kind in {"virtual_volume", "volume", "chapter", "special"}:
+                key = "virtual_volumes" if item.kind == "virtual_volume" else f"{item.kind}s"
+                counts[key] += 1
+            if item.ambiguous:
+                counts["ambiguous"] += 1
         return {
             "schema": "panelforge.plan",
             "version": 1,
             "items": [item.to_dict() for item in self.items],
             "suppressed": list(self.suppressed),
             "unknown": list(self.unknown),
-            "counts": {
-                "items": len(self.items),
-                "virtual_volumes": sum(1 for item in self.items if item.kind == "virtual_volume"),
-                "volumes": sum(1 for item in self.items if item.kind == "volume"),
-                "chapters": sum(1 for item in self.items if item.kind == "chapter"),
-                "specials": sum(1 for item in self.items if item.kind == "special"),
-                "ambiguous": sum(1 for item in self.items if item.ambiguous),
-            },
+            "counts": counts,
         }
 
 
@@ -145,19 +153,19 @@ def _safe_component(value: str, fallback: str = "Unknown") -> str:
     return text or fallback
 
 
-def _chapter_volume_from_mangarr(
-    mangarr: dict[str, Any] | None, series: str, chapter: str
-) -> str:
-    if not mangarr or not chapter:
-        return ""
+def _chapter_volume_map(mangarr: dict[str, Any] | None, series: str) -> dict[str, str]:
+    if not mangarr:
+        return {}
     detail = mangarr.get(normalize_series_key(series)) or mangarr.get(series)
     if not isinstance(detail, dict):
-        return ""
+        return {}
+    result: dict[str, str] = {}
     for item in detail.get("chapters") or []:
         number = str(item.get("number") or "")
-        if number == chapter or normalize_key(number) == normalize_key(chapter):
-            return str(item.get("volume") or "")
-    return ""
+        volume = str(item.get("volume") or "")
+        if number and volume:
+            result[normalize_key(number)] = volume
+    return result
 
 
 def _mangarr_volume_chapters(mangarr: dict[str, Any] | None, series: str) -> dict[str, set[str]]:
@@ -184,13 +192,15 @@ def build_plan(
 ) -> Plan:
     """Build a read-only plan; no source or queue state is changed."""
     chapter_first = chapter_first or set()
+    chapter_first_keys = {normalize_key(x) for x in chapter_first}
     entries: list[_Entry] = []
     for library in settings.libraries:
-        for book in db.list_books(library_id=library.id, limit=1_000_000):
-            logical = db.get_logical_book(int(book["id"]))
-            if logical and logical.get("source_kind") == "virtual":
-                continue
-            metadata = db.get_book_metadata(int(book["id"])) or {}
+        for book in db.list_plan_books(library_id=library.id, limit=1_000_000):
+            raw_metadata = book.get("metadata_json")
+            try:
+                metadata = json.loads(raw_metadata) if raw_metadata else {}
+            except (TypeError, json.JSONDecodeError):
+                metadata = {}
             series = str(book.get("series") or _metadata_value(metadata, "series") or "")
             volume = str(book.get("volume") or _metadata_value(metadata, "volume") or "")
             chapter = str(book.get("chapter") or _metadata_value(metadata, "chapter") or "")
@@ -235,7 +245,8 @@ def build_plan(
 
     for group in groups.values():
         series = group[0].series
-        chapter_first_policy = normalize_key(series) in {normalize_key(x) for x in chapter_first}
+        chapter_first_policy = normalize_key(series) in chapter_first_keys
+        chapter_volumes = _chapter_volume_map(mangarr_series, series)
         volume_archives: dict[str, list[_Entry]] = {}
         chapters: list[_Entry] = []
         for entry in group:
@@ -249,6 +260,15 @@ def build_plan(
                     "reason": "no volume or chapter identity",
                     "series": entry.series,
                 })
+        mapped_by_book: dict[int, str] = {}
+        chapters_by_mapped_volume: dict[str, list[_Entry]] = {}
+        for chapter in chapters:
+            mapped = chapter.source.volume or chapter_volumes.get(
+                normalize_key(chapter.source.chapter), ""
+            )
+            mapped_by_book[chapter.source.book_id] = mapped
+            if mapped:
+                chapters_by_mapped_volume.setdefault(mapped, []).append(chapter)
 
         selected_volumes: dict[str, _Entry] = {}
         if chapter_first_policy:
@@ -283,25 +303,19 @@ def build_plan(
                 direction=entry.source.direction,
                 alternate_editions=[c.source.relative_path for c in volume_archives[volume][1:]],
             ))
-            for chapter in chapters:
-                mapped = chapter.source.volume or _chapter_volume_from_mangarr(
-                    mangarr_series, series, chapter.source.chapter
-                )
-                if mapped == volume:
-                    suppressed_ids.add(chapter.source.book_id)
-                    plan.suppressed.append({
-                        "source": chapter.source.to_dict(),
-                        "reason": f"overlaps existing volume archive {volume}",
-                        "logical_id": identity.logical_id,
-                    })
+            for chapter in chapters_by_mapped_volume.get(volume, []):
+                suppressed_ids.add(chapter.source.book_id)
+                plan.suppressed.append({
+                    "source": chapter.source.to_dict(),
+                    "reason": f"overlaps existing volume archive {volume}",
+                    "logical_id": identity.logical_id,
+                })
 
         chapters_by_volume: dict[str, list[_Entry]] = {}
         for chapter in chapters:
             if chapter.source.book_id in suppressed_ids:
                 continue
-            mapped = chapter.source.volume or _chapter_volume_from_mangarr(
-                mangarr_series, series, chapter.source.chapter
-            )
+            mapped = mapped_by_book.get(chapter.source.book_id, "")
             if chapter.is_special:
                 identity = LogicalIdentity(
                     series=series, edition=chapter.edition, language=chapter.language,
@@ -375,14 +389,19 @@ def build_plan(
                     "logical_id": identity.logical_id,
                 })
 
-        # A complete volume archive suppresses all chapters mapped to its
-        # volume, even when chapter metadata was unavailable.
-        for item in plan.items:
-            if item.kind in {"volume", "virtual_volume"}:
-                item.suppressed_source_ids = sorted(set(item.suppressed_source_ids) | {
-                    s["source"]["book_id"] for s in plan.suppressed
-                    if s["logical_id"] == item.logical_id
-                })
+    # A complete volume archive suppresses all chapters mapped to its volume,
+    # even when chapter metadata was unavailable.
+    suppressed_by_logical: dict[str, set[int]] = {}
+    for row in plan.suppressed:
+        suppressed_by_logical.setdefault(str(row["logical_id"]), set()).add(
+            int(row["source"]["book_id"])
+        )
+    for item in plan.items:
+        if item.kind in {"volume", "virtual_volume"}:
+            item.suppressed_source_ids = sorted(
+                set(item.suppressed_source_ids)
+                | suppressed_by_logical.get(item.logical_id, set())
+            )
     return plan
 
 

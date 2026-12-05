@@ -55,11 +55,10 @@ Provider failures are warnings and never fail conversion.
 
 - **Mangarr** uses the public authenticated API only: `/api/v1/series` and
   `/api/v1/series/{id}` with `X-Api-Key`; never a database connection. The
-  Mangarr URL is saved in Settings and must not contain embedded credentials.
-  `PANELFORGE_MANGARR_API_KEY` is environment-only and is never persisted,
-  returned or logged. Matching is by stable AniList/MangaUpdates IDs first,
-  then exact folder name, then title/alt-title, with chapter/file matching for
-  ambiguity. Ambiguous matches are not applied.
+  Mangarr URL and API key are managed together in Settings and the URL must not
+  contain embedded credentials. Matching is by stable AniList/MangaUpdates IDs
+  first, then exact folder name, then title/alt-title, with chapter/file
+  matching for ambiguity. Ambiguous matches are not applied.
 - **MangaUpdates** supplies authors, description, year, genres and status.
 - **AniList** supplies titles, description, year, genres and totals. AniList
   staff is not used as an author source.
@@ -70,12 +69,11 @@ network calls happen lazily when a book is converted or metadata is refreshed.
 
 ## Secrets and persistence
 
-The Mangarr API key is never written to `settings.json`, the metadata cache,
-the database, logs or API responses. Settings expose only
-`api_key_configured`. On Unraid, set `PANELFORGE_MANGARR_API_KEY` as a masked
-Docker variable in the container WebUI; it is persisted in the Unraid template,
-not in PanelForge state. A root-owned `0600` env file supplied through the
-WebUI's extra parameters is a stronger separation where supported. Rotate the
-key in Mangarr and the container variable together. Metadata cache and book
-metadata live under the existing persistent `/config` mount, so they survive
-Docker recreation. No runtime Calibre/CWA installation is introduced.
+The Mangarr API key is stored in `/config/credentials.json` (mode 0600), not in
+`settings.json`, the metadata cache, the database, logs or API responses.
+Settings expose only `api_key_configured`; the WebUI shows a masked input with
+no stored value. The key can be replaced or explicitly cleared in Settings and
+is applied without restarting the container. Changing the Mangarr URL clears the
+stored key unless the administrator explicitly confirms keeping it for the new
+server. Metadata cache and book metadata live under the existing persistent
+`/config` mount, so they survive Docker recreation.

@@ -26,11 +26,13 @@ from ..config import Settings
 from ..detection.review import classify_review
 from ..doctor import run_doctor
 from ..exporters.kfx import KFX_EXPORTER_VERSION
+from ..metadata.providers.mangarr import MangarrClient
 from ..organization.mangarr import load_series_details
 from ..organization.planner import build_plan, commit_plan
 from . import cwa as cwa_service
 from . import editor as editor_service
 from .auth import SESSION_COOKIE, AuthManager
+from .credentials import CredentialStore
 from .db import Database
 from .publication import read_manifest, reconcile_publications, safe_join
 from .scanner import scan_once
@@ -1056,9 +1058,14 @@ def create_app(
             candidate = ServiceSettings.from_dict(updated)
         except Exception as exc:
             raise HTTPException(400, str(exc)) from exc
-        # Runtime secrets are deployment-injected and are not part of the
-        # settings payload, so carry them across the rebuild.
-        candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
+        # The API cannot set the Mangarr credential. Keep it only while the
+        # server URL is unchanged; a new server must be configured in the WebUI
+        # with explicit intent.
+        if candidate.metadata.mangarr_url != ctx.settings.metadata.mangarr_url:
+            CredentialStore(ctx.settings.config_dir).set_mangarr_api_key("")
+            candidate.metadata.mangarr_api_key = ""
+        else:
+            candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
         enabling_auto = candidate.automation_enabled and not old_auto
         if enabling_auto and any(lib.automation == "auto" for lib in candidate.libraries) and not confirm:
             estimate = db.overview_counts()["eligible"]
@@ -1344,10 +1351,26 @@ def create_app(
         updated["inference_fallback_cpu"] = (
             str(form.get("inference_fallback_cpu", "")) == "on"
         )
+        old_mangarr_url = ctx.settings.metadata.mangarr_url
+        new_mangarr_url = str(form.get("mangarr_url", "")).strip()
+        existing_key = ctx.settings.metadata.mangarr_api_key
+        typed_key = str(form.get("mangarr_api_key", "")).strip()
+        clear_key = form.get("clear_mangarr_api_key") is not None
+        if clear_key:
+            new_key = ""
+        elif typed_key:
+            new_key = typed_key
+        elif (new_mangarr_url != old_mangarr_url and existing_key
+              and form.get("confirm_keep_mangarr_key") is None):
+            # Never forward a stored credential to a different server unless
+            # the administrator explicitly confirms it.
+            new_key = ""
+        else:
+            new_key = existing_key
         metadata_data = dict(updated.get("metadata") or {})
         metadata_data.update({
             "enabled": str(form.get("metadata_enabled", "")) == "on",
-            "mangarr_url": str(form.get("mangarr_url", "")).strip(),
+            "mangarr_url": new_mangarr_url,
             "allow_anilist": str(form.get("allow_anilist", "")) == "on",
             "allow_mangaupdates": str(form.get("allow_mangaupdates", "")) == "on",
             "auto_confirm_exact": str(form.get("auto_confirm_exact", "")) == "on",
@@ -1385,7 +1408,12 @@ def create_app(
         except Exception as exc:
             log.warning("settings validation failed: %s", exc)
             return redirect(request, "/settings", "settings+validation+failed")
-        candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
+        if new_key != existing_key:
+            try:
+                CredentialStore(ctx.settings.config_dir).set_mangarr_api_key(new_key)
+            except OSError:
+                return redirect(request, "/settings", "mangarr+credential+save+failed")
+        candidate.metadata.mangarr_api_key = new_key
         confirm = str(form.get("confirm_full_library", "")) == "on"
         if (candidate.automation_enabled and not ctx.settings.automation_enabled
                 and any(lib.automation == "auto" for lib in candidate.libraries)
@@ -1403,15 +1431,45 @@ def create_app(
         app.state.ctx.settings = candidate
         return redirect(request, "/settings", "settings+saved")
 
+    @app.post("/ui/settings/mangarr/test", dependencies=[Depends(_require_write)])
+    async def ui_mangarr_test(request: Request) -> RedirectResponse:
+        form = await request.form()
+        current = ctx.settings.metadata
+        url = str(form.get("mangarr_url", current.mangarr_url)).strip()
+        typed_key = str(form.get("mangarr_api_key", "")).strip()
+        if typed_key:
+            key = typed_key
+        elif url != current.mangarr_url and current.mangarr_api_key:
+            if form.get("confirm_keep_mangarr_key") is None:
+                return redirect(
+                    request, "/settings",
+                    "mangarr+test+requires+explicit+credential+confirmation",
+                )
+            key = current.mangarr_api_key
+        else:
+            key = current.mangarr_api_key
+        if not url:
+            return redirect(request, "/settings", "mangarr+url+required")
+        try:
+            count = MangarrClient(url, key).test_connection()
+        except Exception:
+            # Never log or render the URL/credential/error detail.
+            log.warning("Mangarr connection test failed")
+            return redirect(request, "/settings", "mangarr+connection+failed")
+        return redirect(
+            request, "/settings", f"mangarr+connection+ok+{count}+series"
+        )
+
+    def build_current_plan():
+        series = set(db.list_series_names())
+        return build_plan(
+            ctx.settings, db,
+            mangarr_series=load_series_details(ctx.settings, db, series),
+        )
+
     @app.get("/api/plan", dependencies=[Depends(_require_read)])
     def api_plan() -> dict[str, Any]:
-        series = {
-            str(b.get("series") or "")
-            for b in db.list_books(limit=1_000_000)
-            if b.get("series")
-        }
-        details = load_series_details(ctx.settings, db, series)
-        return build_plan(ctx.settings, db, mangarr_series=details).to_dict()
+        return build_current_plan().to_dict()
 
     @app.post("/api/plan/queue", dependencies=[Depends(_require_write)])
     async def api_plan_queue(request: Request) -> dict[str, Any]:
@@ -1421,15 +1479,7 @@ def create_app(
         selected = [str(x) for x in payload.get("logical_ids", []) if str(x)]
         if not selected:
             raise HTTPException(400, "logical_ids must contain at least one item")
-        series = {
-            str(b.get("series") or "")
-            for b in db.list_books(limit=1_000_000)
-            if b.get("series")
-        }
-        plan = build_plan(
-            ctx.settings, db,
-            mangarr_series=load_series_details(ctx.settings, db, series),
-        )
+        plan = build_current_plan()
         book_ids = commit_plan(ctx.settings, db, plan, selected)
         queued = 0
         for book_id in book_ids:
@@ -1444,15 +1494,7 @@ def create_app(
 
     @app.get("/plan", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
     def ui_plan(request: Request) -> HTMLResponse:
-        series = {
-            str(b.get("series") or "")
-            for b in db.list_books(limit=1_000_000)
-            if b.get("series")
-        }
-        plan = build_plan(
-            ctx.settings, db,
-            mangarr_series=load_series_details(ctx.settings, db, series),
-        )
+        plan = build_current_plan()
         return render(request, "plan.html", "plan", plan=plan.to_dict())
 
     @app.post("/ui/plan/queue", dependencies=[Depends(_require_write)])
@@ -1461,15 +1503,7 @@ def create_app(
         selected = [str(x) for x in form.getlist("logical_id") if str(x)]
         if str(form.get("confirm", "")) != "on" or not selected:
             return redirect(request, "/plan", "plan+selection+confirmation+required")
-        series = {
-            str(b.get("series") or "")
-            for b in db.list_books(limit=1_000_000)
-            if b.get("series")
-        }
-        plan = build_plan(
-            ctx.settings, db,
-            mangarr_series=load_series_details(ctx.settings, db, series),
-        )
+        plan = build_current_plan()
         book_ids = commit_plan(ctx.settings, db, plan, selected)
         queued = 0
         for book_id in book_ids:

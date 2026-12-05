@@ -1,6 +1,7 @@
 # 0019 — Remove pre-release compatibility code
 
-Date: 2026-12-05. Status: accepted for RC10.
+Date: 2026-12-05. Status: accepted for RC10; Mangarr credential storage updated
+by decision 0020.
 
 ## Context
 
@@ -29,8 +30,8 @@ Retain:
   session epoch, atomic first-run creation and local `reset-password`;
 - SQLite migrations and publication/recovery mechanisms, which protect schema
   and data integrity rather than pre-release compatibility;
-- `PANELFORGE_CONFIG` as the service/CLI config-directory override and
-  `PANELFORGE_MANGARR_API_KEY` as a runtime secret;
+- `PANELFORGE_CONFIG` as the service/CLI config-directory override; the
+  credential store replaced the environment secret in RC11 (decision 0020);
 - the `adaptive`/`legacy` framing policy, which is a current selectable
   rendering feature, not a migration path.
 

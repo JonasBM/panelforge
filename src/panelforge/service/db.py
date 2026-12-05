@@ -429,6 +429,51 @@ class Database:
         finally:
             conn.close()
 
+    def list_series_names(self, *, library_id: str | None = None) -> list[str]:
+        """Distinct non-empty series names, without loading every book row."""
+        clause = "WHERE series IS NOT NULL AND series!=''"
+        params: list[Any] = []
+        if library_id:
+            clause += " AND library_id=?"
+            params.append(library_id)
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                f"SELECT DISTINCT series FROM books {clause} ORDER BY series",
+                params,
+            ).fetchall()
+            return [str(row["series"]) for row in rows]
+        finally:
+            conn.close()
+
+    def list_plan_books(self, *, library_id: str | None = None,
+                        limit: int = 1_000_000) -> list[dict[str, Any]]:
+        """Books plus logical kind and metadata needed by the planner.
+
+        The join avoids two queries per book when planning a large library.
+        Virtual source rows are excluded; they are outputs of a prior plan.
+        """
+        clause = "WHERE COALESCE(l.source_kind, '') != 'virtual'"
+        params: list[Any] = []
+        if library_id:
+            clause += " AND b.library_id=?"
+            params.append(library_id)
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT b.id, b.library_id, b.relative_path, b.source_sha256, "
+                "b.source_size, b.page_count, b.direction, b.series, b.volume, "
+                "b.chapter, b.title, m.metadata_json "
+                "FROM books b "
+                "LEFT JOIN logical_books l ON l.book_id=b.id "
+                "LEFT JOIN book_metadata m ON m.book_id=b.id "
+                f"{clause} ORDER BY b.relative_path, b.id LIMIT ?",
+                (*params, limit),
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
     def list_reexport_candidates(self, *, limit: int = 100000) -> list[dict[str, Any]]:
         """Books that can be re-exported from existing cached detection.
 

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +12,8 @@ class MetadataConfig:
     enabled: bool = False
     offline: bool = False
     mangarr_url: str = ""
-    # Credential injection only: never persisted and never returned by the API.
-    mangarr_api_key: str = field(
-        default_factory=lambda: os.environ.get("PANELFORGE_MANGARR_API_KEY", "")
-    )
+    # Runtime value from CredentialStore; never serialized or returned.
+    mangarr_api_key: str = ""
     allow_anilist: bool = True
     allow_mangaupdates: bool = True
     auto_confirm_exact: bool = True
@@ -60,9 +57,7 @@ class MetadataConfig:
             enabled=bool(data.get("enabled", False)),
             offline=bool(data.get("offline", False)),
             mangarr_url=str(data.get("mangarr_url") or ""),
-            # Secrets are supplied at runtime by the deployment, never from
-            # settings.json and never written back to it.
-            mangarr_api_key=os.environ.get("PANELFORGE_MANGARR_API_KEY", ""),
+            mangarr_api_key="",
             allow_anilist=bool(data.get("allow_anilist", True)),
             allow_mangaupdates=bool(data.get("allow_mangaupdates", True)),
             auto_confirm_exact=bool(data.get("auto_confirm_exact", True)),

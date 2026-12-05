@@ -14,6 +14,16 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC11 planner/credentials (2026-12-05):** fixed `/plan` HTML 500 caused by
+  Jinja resolving `plan.items` to the dict method; plan templates use explicit
+  key access, and authenticated page-render tests cover empty/populated/
+  virtual/suppressed/ambiguous plans. Planning uses a bulk book/metadata join,
+  distinct-series query and precomputed Mangarr mappings; a 2,621-row plan
+  renders in ~65 ms locally. Mangarr URL and API key are managed together in
+  Settings; the key is stored in `/config/credentials.json` (0600), never
+  returned or rendered, and can be tested, replaced or cleared. The Unraid
+  template now has only PUID, PGID and TZ environment variables.
+
 - **RC10 clean configuration/auth (2026-12-05):** removed pre-release
   compatibility code: setup-token cleanup, auth-record epoch fallbacks, legacy
   `PANELFORGE_AUTH_TOKEN`, application environment seeding, storage-layout

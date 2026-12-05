@@ -6,6 +6,25 @@ from panelforge.service.worker import process_next
 from tests.conftest import make_archive
 
 
+def test_planner_uses_bulk_book_query(env, monkeypatch):
+    library = env.settings.libraries[0].id
+    env.db.upsert_book({
+        "library_id": library, "relative_path": "Bulk/Bulk - Vol. 01.cbz",
+        "source_size": 10, "source_mtime_ns": 10, "source_sha256": "d" * 64,
+        "series": "Bulk", "volume": "01", "chapter": "", "title": "Bulk Vol 01",
+        "direction": "rtl", "page_count": 10,
+    })
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("planner must not query each book separately")
+
+    monkeypatch.setattr(env.db, "get_book_metadata", fail)
+    monkeypatch.setattr(env.db, "get_logical_book", fail)
+    plan = build_plan(env.settings, env.db)
+    assert any(item.kind == "volume" and item.identity.series == "Bulk"
+               for item in plan.items)
+
+
 def test_planner_previews_volume_and_suppresses_overlapping_chapters(env):
     # Synthetic source rows; no archives are needed for a read-only plan.
     library = env.settings.libraries[0].id

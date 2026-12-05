@@ -6,11 +6,11 @@ PanelForge separates deployment infrastructure from application behaviour.
   timezone, resource limits and optional hardware access.
 - **PanelForge settings** own detector, review policy, inference backend,
   software-Vulkan permission, session lifetime, secure cookies, metadata
-  enrichment, Mangarr connection, CWA integration, automation policies and
-  library direction. They are saved in `/config/settings.json` (mode 0600) and
-  edited through the WebUI or `PUT /api/settings`.
-- **Runtime secrets** are deployment-injected and never persisted:
-  `PANELFORGE_MANGARR_API_KEY`.
+  enrichment, Mangarr URL/credential, CWA integration, automation policies and
+  library direction. Ordinary settings are saved in `/config/settings.json`
+  (mode 0600); the Mangarr credential is saved separately in
+  `/config/credentials.json` (mode 0600). Both are edited through the WebUI or
+  the settings API.
 
 ## Application settings and defaults
 
@@ -30,6 +30,7 @@ PanelForge separates deployment infrastructure from application behaviour.
 | Secure cookies | off | Settings → Security |
 | Metadata enrichment | off | Settings → Metadata providers |
 | Mangarr URL | empty | Settings → Metadata providers |
+| Mangarr API key | not configured (`/config/credentials.json`, 0600) | Settings → Metadata providers |
 | AniList / MangaUpdates / exact-match confirmation | on | Settings → Metadata providers |
 | CWA integration | off | Settings → CWA integration |
 | CWA exchange directory | `/exchange` | Settings → CWA integration |
@@ -50,20 +51,31 @@ container recreation and application updates.
 - Session lifetime and the Secure-cookie flag take effect without a restart:
   the session middleware reads the current saved settings on each request.
 
+## Mangarr credential
+
+The Mangarr URL and API key are managed together under
+**Settings → Metadata providers**:
+
+- the key is written to `/config/credentials.json` with mode 0600 and is never
+  returned by the settings API or rendered in HTML;
+- leaving the key field blank preserves the stored key;
+- the key can be replaced by typing a new value or explicitly cleared with the
+  clear checkbox;
+- **Test connection** calls the live Mangarr `/api/v1/series` endpoint with the
+  URL/key shown in the form;
+- changing the URL clears the stored key unless the administrator explicitly
+  confirms keeping it for the new server;
+- changes apply to planning immediately; no restart is required.
+
 ## Environment
 
 There are no application-behaviour environment variables. Settings come from
-the built-in defaults or `/config/settings.json`; the WebUI/API is the only way
-to change them. `PANELFORGE_CONFIG` remains the config-directory override used
-by the service/CLI.
+the built-in defaults, `/config/settings.json` and `/config/credentials.json`;
+the WebUI/API is the only way to change them. `PANELFORGE_CONFIG` remains the
+config-directory override used by the service/CLI.
 
 The Dockerfile, Unraid template and Compose example set no application
 defaults. The container listens on internal port 8080; change only the host port
 mapping.
-
-## Secret injection
-
-- `PANELFORGE_MANGARR_API_KEY` — optional, masked in the Unraid template or
-  supplied by an external secret mechanism. Never written to settings or logs.
 
 No password, API key, token or session secret is written to `settings.json`.

@@ -18,10 +18,18 @@
 <form class="panel" method="post" action="/ui/settings">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
 <h2>Metadata providers</h2>
-<p class="muted">Optional external enrichment fills only missing fields. The Mangarr API key is read from PANELFORGE_MANGARR_API_KEY and is never stored here.</p>
+<p class="muted">Optional external enrichment fills only missing fields. The Mangarr API key is stored in restricted application storage and is never returned by the API or shown here.</p>
 <label><input type="checkbox" name="metadata_enabled" {{ 'checked' if settings.metadata.enabled else '' }}> Enable optional metadata enrichment</label>
-<p><label>Mangarr URL <input name="mangarr_url" value="{{ settings.metadata.mangarr_url }}" placeholder="http://mangarr:3000"></label>
+<p><label>Mangarr URL <input name="mangarr_url" value="{{ settings.metadata.mangarr_url }}" placeholder="http://mangarr:3000"></label></p>
+<p><label>Mangarr API key
+<input type="password" name="mangarr_api_key" value="" autocomplete="new-password"
+       placeholder="{{ 'configured - leave blank to keep' if settings.metadata.mangarr_api_key else 'not configured' }}">
+</label>
 <span class="muted small">{{ 'API key configured' if settings.metadata.mangarr_api_key else 'API key not configured' }}</span></p>
+<label><input type="checkbox" name="clear_mangarr_api_key"> Clear the stored Mangarr API key</label>
+<label><input type="checkbox" name="confirm_keep_mangarr_key"> If I change the Mangarr URL, keep using the stored key with the new server</label>
+<p><button type="submit" formaction="/ui/settings/mangarr/test">Test connection</button>
+<span class="muted small">Uses the URL and key above; a stored key is only sent to a changed URL when confirmed.</span></p>
 <label><input type="checkbox" name="allow_anilist" {{ 'checked' if settings.metadata.allow_anilist else '' }}> Allow AniList</label>
 <label><input type="checkbox" name="allow_mangaupdates" {{ 'checked' if settings.metadata.allow_mangaupdates else '' }}> Allow MangaUpdates</label>
 <label><input type="checkbox" name="auto_confirm_exact" {{ 'checked' if settings.metadata.auto_confirm_exact else '' }}> Auto-confirm exact title matches</label>

@@ -33,7 +33,7 @@ Template defaults (infrastructure only):
 | PUID/PGID | `99`/`100` (verify against share permissions) |
 | TZ | `Etc/UTC` |
 | Optional hardware | add `/dev/dri` in the Unraid WebUI when needed; the template has no device field |
-| Mangarr API key | Optional masked `PANELFORGE_MANGARR_API_KEY` secret injection; never persisted by PanelForge |
+| Mangarr credential | Configure the URL and masked API key in Settings → Metadata providers; stored in `/config/credentials.json` (0600) |
 
 Application behaviour is **not** configured in the template. Detector, review
 policy, framing, inference backend, software-Vulkan permission, session
@@ -102,10 +102,10 @@ inside the image and benchmark/report output goes under `/work`.
 
 - **Mangarr:** PanelForge reads `/mnt/user/manga` read-only. Optional
   metadata matching uses Mangarr's authenticated public `/api/v1` API only;
-  configure the URL in Settings and the API key as a masked environment
-  variable (`PANELFORGE_MANGARR_API_KEY`) in the Unraid container WebUI. The
-  key survives container recreation, is never stored by PanelForge, and must
-  not contain credentials in the URL. Never access Mangarr's database.
+  configure the URL and API key together in Settings → Metadata providers. The
+  key is stored in `/config/credentials.json` (0600), survives container
+  recreation, and is never returned by the API or rendered in HTML. The URL
+  must not contain credentials. Never access Mangarr's database.
 - **Calibre-Web-Automated:** optional and disabled by default. PanelForge
   writes only to the restricted `/exchange` mount; CWA's administrator installs
   the versioned metadata-reader plugin and `CWA_INGEST_PROCESSOR_CMD` adapter

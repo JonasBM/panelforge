@@ -17,6 +17,7 @@ from typing import Any
 from ..errors import InputError
 from ..metadata.config import MetadataConfig
 from ..models import normalize_direction
+from .credentials import CredentialStore
 
 SETTINGS_FILE = "settings.json"
 DEFAULT_SCAN_INTERVAL = 900
@@ -317,15 +318,15 @@ class ServiceSettings:
             except (OSError, json.JSONDecodeError) as exc:
                 raise InputError(f"cannot read {path}: {exc}") from exc
             settings = cls.from_dict(data)
-            settings.metadata.mangarr_api_key = os.environ.get(
-                "PANELFORGE_MANGARR_API_KEY", ""
-            )
+            settings.metadata.mangarr_api_key = CredentialStore(
+                config_dir
+            ).mangarr_api_key
             settings.validate()
             return settings
         settings = cls(config_dir=config_dir, libraries=[_default_library()])
-        settings.metadata.mangarr_api_key = os.environ.get(
-            "PANELFORGE_MANGARR_API_KEY", ""
-        )
+        settings.metadata.mangarr_api_key = CredentialStore(
+            config_dir
+        ).mangarr_api_key
         settings.validate()
         settings.save()
         return settings

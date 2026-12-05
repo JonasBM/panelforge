@@ -11,8 +11,7 @@ services:
       TZ: America/Sao_Paulo
       # Application behaviour (detector, review policy, inference backend,
       # automation, metadata, CWA, session policy) is configured in the WebUI
-      # and persisted under /config. Optional secret injection:
-      # PANELFORGE_MANGARR_API_KEY: ${PANELFORGE_MANGARR_API_KEY}
+      # and persisted under /config, including the Mangarr URL and API key.
     volumes:
       - ./data/config:/config
       - ./data/panelforge:/panelforge

@@ -4,41 +4,41 @@
 <h1>Manga organization plan</h1>
 <p class="muted">Read-only preview. Nothing is queued until you select items and confirm. Volume archives are preferred; overlapping chapter files are suppressed. Missing or ambiguous membership is never guessed.</p>
 <table class="kv">
-  <tr><th>Items</th><td>{{ plan.counts.items }}</td></tr>
-  <tr><th>Volume archives</th><td>{{ plan.counts.volumes }}</td></tr>
-  <tr><th>Virtual volumes</th><td>{{ plan.counts.virtual_volumes }}</td></tr>
-  <tr><th>Chapters</th><td>{{ plan.counts.chapters }}</td></tr>
-  <tr><th>Specials</th><td>{{ plan.counts.specials }}</td></tr>
-  <tr><th>Ambiguous</th><td>{{ plan.counts.ambiguous }}</td></tr>
+  <tr><th>Items</th><td>{{ plan["counts"]["items"] }}</td></tr>
+  <tr><th>Volume archives</th><td>{{ plan["counts"]["volumes"] }}</td></tr>
+  <tr><th>Virtual volumes</th><td>{{ plan["counts"]["virtual_volumes"] }}</td></tr>
+  <tr><th>Chapters</th><td>{{ plan["counts"]["chapters"] }}</td></tr>
+  <tr><th>Specials</th><td>{{ plan["counts"]["specials"] }}</td></tr>
+  <tr><th>Ambiguous</th><td>{{ plan["counts"]["ambiguous"] }}</td></tr>
 </table>
 <form method="post" action="/ui/plan/queue">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
 <table>
 <thead><tr><th>Select</th><th>Kind</th><th>Series</th><th>Volume / chapter</th><th>Sources</th><th>Pages</th><th>Complete</th><th>Reasons</th></tr></thead>
 <tbody>
-{% for item in plan.items %}
+{% for item in plan["items"] %}
 <tr>
-  <td><input type="checkbox" name="logical_id" value="{{ item.logical_id }}"></td>
-  <td>{{ item.kind }}</td>
-  <td>{{ item.series }}{% if item.edition %} [{{ item.edition }}]{% endif %}{% if item.language %} [{{ item.language }}]{% endif %}</td>
-  <td>{{ item.volume or item.chapter }}</td>
-  <td class="small">{% for source in item.sources %}<div class="mono">{{ source.relative_path }}</div>{% endfor %}</td>
-  <td>{{ item.page_count }}</td>
-  <td>{{ 'yes' if item.complete else 'unknown/incomplete' }}</td>
-  <td class="small">{{ item.reasons|join('; ') }}{% if item.ambiguous %}ambiguous{% endif %}</td>
+  <td><input type="checkbox" name="logical_id" value="{{ item["logical_id"] }}"></td>
+  <td>{{ item["kind"] }}</td>
+  <td>{{ item["series"] }}{% if item["edition"] %} [{{ item["edition"] }}]{% endif %}{% if item["language"] %} [{{ item["language"] }}]{% endif %}</td>
+  <td>{{ item["volume"] or item["chapter"] }}</td>
+  <td class="small">{% for source in item["sources"] %}<div class="mono">{{ source["relative_path"] }}</div>{% endfor %}</td>
+  <td>{{ item["page_count"] }}</td>
+  <td>{{ 'yes' if item["complete"] else 'unknown/incomplete' }}</td>
+  <td class="small">{{ item["reasons"]|join('; ') }}{% if item["ambiguous"] %}ambiguous{% endif %}</td>
 </tr>
 {% endfor %}
 </tbody></table>
-{% if plan.suppressed %}
+{% if plan["suppressed"] %}
 <h2>Suppressed overlaps</h2>
 <table><thead><tr><th>Source</th><th>Reason</th></tr></thead><tbody>
-{% for source in plan.suppressed %}<tr><td class="mono small">{{ source.source.relative_path }}</td><td>{{ source.reason }}</td></tr>{% endfor %}
+{% for source in plan["suppressed"] %}<tr><td class="mono small">{{ source["source"]["relative_path"] }}</td><td>{{ source["reason"] }}</td></tr>{% endfor %}
 </tbody></table>
 {% endif %}
-{% if plan.unknown %}
+{% if plan["unknown"] %}
 <h2>Unknown / unplanned</h2>
 <table><thead><tr><th>Series</th><th>Source</th><th>Reason</th></tr></thead><tbody>
-{% for row in plan.unknown %}<tr><td>{{ row.series }}</td><td class="mono small">{{ row.source.relative_path if row.source else (row.candidates|length ~ ' candidates') }}</td><td>{{ row.reason }}</td></tr>{% endfor %}
+{% for row in plan["unknown"] %}<tr><td>{{ row["series"] }}</td><td class="mono small">{{ row["source"]["relative_path"] if row["source"] else (row["candidates"]|length ~ ' candidates') }}</td><td>{{ row["reason"] }}</td></tr>{% endfor %}
 </tbody></table>
 {% endif %}
 <p><label><input type="checkbox" name="confirm"> I confirm queueing the selected planned books.</label></p>

@@ -35,9 +35,11 @@ an automation policy. Default is discovery only.
   detector `multipass`, inference `onnx-cpu`, review `require`, framing
   `adaptive`, sessions 12 hours, secure cookies off, metadata and CWA off.
 - There are no application-behaviour environment variables. Settings come from
-  built-in defaults or `/config/settings.json`; changes are made in the WebUI.
-- The only runtime secret is `PANELFORGE_MANGARR_API_KEY`; it is never persisted.
-  The Mangarr URL is a normal saved setting and must not embed credentials.
+  built-in defaults, `/config/settings.json` and the restricted Mangarr
+  credential file; changes are made in the WebUI.
+- The Mangarr API key is stored in `/config/credentials.json` (0600), never in
+  `settings.json`; the URL is a normal saved setting and must not embed
+  credentials.
 - Library direction and automation are edited in Settings; library paths are
   changed through `PUT /api/settings` or by editing the file while stopped.
 - Do not hardcode host paths in application logic.
@@ -191,9 +193,9 @@ CPU affinity.
 
 ## 8a. Metadata and provider operations
 
-- Metadata enrichment is optional and disabled by default. Configure it in
-  Settings → Metadata providers. The Mangarr API key is environment-only and is
-  never persisted, returned, or logged.
+- Metadata enrichment is optional and disabled by default. Configure the URL
+  and API key together in Settings → Metadata providers. The key is stored in
+  `/config/credentials.json` (0600), never returned, rendered or logged.
 - Book metadata lives in `book_metadata`; exact raw ComicInfo is copied to the
   metadata directory. Successful KFX output has a source-cover OPF and cover
   sidecar next to it; manifest v2 records both hashes.
@@ -211,9 +213,9 @@ CPU affinity.
 - A manual public-CLI fallback remains documented in
   [calibre-cwa.md](calibre-cwa.md) for isolated troubleshooting only. Direct
   external `calibredb` writes to a live CWA library are not used.
-- On Unraid, set `PANELFORGE_MANGARR_API_KEY` as a masked container variable;
-  it survives recreation and is never stored by PanelForge. `mangarr_url` in
-  Settings must not contain credentials.
+- On Unraid, configure the Mangarr URL and API key in Settings → Metadata
+  providers. Neither is a container variable; `mangarr_url` must not contain
+  credentials.
 
 ## 8b. RC4 review and audit usability
 

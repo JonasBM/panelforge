@@ -40,6 +40,9 @@ and CSRF behavior are unchanged. No new environment variable is introduced.
 
 - Passwords are never stored in plaintext; only salted Argon2id hashes are
   written to `/config/auth.json` (0600).
+- The Mangarr API key is stored in `/config/credentials.json` (0600), never in
+  `settings.json`, API responses, rendered HTML or logs. It is replaced or
+  cleared through an authenticated, CSRF-protected Settings action.
 - First-run setup requires username, password and confirmation; it has no token
   file or environment variable. Once an administrator exists the setup endpoint
   cannot create another account.

@@ -68,8 +68,8 @@ def test_saved_settings_ignore_environment_variables(tmp_path, monkeypatch):
     assert loaded.metadata.mangarr_url == "http://saved:3000"
     assert loaded.cwa.enabled is False
     assert loaded.cwa.exchange_dir == tmp_path / "exchange"
-    # Only the Mangarr API key is runtime-injected.
-    assert loaded.metadata.mangarr_api_key == "runtime-key"
+    # Environment credentials are not read; credentials have their own store.
+    assert loaded.metadata.mangarr_api_key == ""
     data = json.loads((config / "settings.json").read_text())
     assert data["detector"] == "kumiko"
     assert "mangarr_api_key" not in json.dumps(data)

@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.10`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.11`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -95,10 +95,10 @@ localhost. Do not expose the container directly to the public internet.
   selector. Settings → Series policies and aliases manages series-wide policy
   and canonical names.
 - Optional metadata enrichment is disabled by default. Enable it under
-  Settings → Metadata providers and supply the Mangarr URL. The Mangarr API key
-  is environment-only (`PANELFORGE_MANGARR_API_KEY`), never stored in
-  `settings.json` or returned by the API. On Unraid use the masked container
-  variable so it survives recreation; never put credentials in the URL. See
+  Settings → Metadata providers and supply the Mangarr URL and API key. The key
+  is stored in `/config/credentials.json` (0600), never in `settings.json` or
+  returned by the API, and can be tested, replaced or cleared in Settings.
+  Never put credentials in the URL. See
   [metadata.md](metadata.md) and [calibre-cwa.md](calibre-cwa.md).
 - Optional CWA KFX handoff is disabled by default. It uses a restricted
   `/exchange` mount and CWA's `CWA_INGEST_PROCESSOR_CMD` adapter; the Calibre

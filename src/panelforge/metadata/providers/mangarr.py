@@ -34,6 +34,15 @@ class MangarrClient:
             "GET", f"{self.api}{path}", headers={"X-Api-Key": self.key}
         )
 
+    def test_connection(self) -> int:
+        """Call the live series endpoint and return the series count.
+
+        This bypasses the metadata cache so an administrator's Test connection
+        action reflects the configured server and credential.
+        """
+        data = self._get("/series")
+        return len(data) if isinstance(data, list) else 0
+
     def list_series(self, cache: MetadataCache, *, ttl_seconds: float = 3600) -> list[dict[str, Any]]:
         hit = cache.get("mangarr", "series-list", allow_stale=True)
         if hit and not hit[1]:

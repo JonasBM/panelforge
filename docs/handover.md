@@ -4,6 +4,14 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC11 planner and credentials (2026-12-05):** `/plan` uses explicit dict-key
+  access (the Jinja `plan.items` collision caused a production 500) and has
+  authenticated HTML render tests. Planning uses one bulk book/metadata query
+  and precomputed Mangarr mappings; 2,621 rows render in ~65 ms locally.
+  Mangarr URL/API key are managed in Settings with a live connection test;
+  the key is stored in `/config/credentials.json` (0600) and never returned,
+  rendered or logged. See `docs/release-0.1.0-rc.11.md`.
+
 - **RC10 clean implementation (2026-12-05):** removed pre-release compatibility
   code (setup-token cleanup, auth epoch fallbacks, legacy auth token,
   environment seeding, storage-layout migration, RC6 CWA settings and the CWA
