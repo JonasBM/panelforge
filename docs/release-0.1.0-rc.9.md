@@ -1,8 +1,17 @@
 # PanelForge v0.1.0-rc.9 — tokenless setup and local password reset
 
-Project version: `0.1.0rc9`. Status: **implementation review candidate.** This
-release changes authentication and first-run behaviour only; conversion,
-detection, framing, Guided View geometry and CWA integration are unchanged.
+Project version: `0.1.0rc9`. Status: **published as a GitHub pre-release and
+public GHCR image.** This release changes authentication and first-run behaviour
+only; conversion, detection, framing, Guided View geometry and CWA integration
+are unchanged.
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.9` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.9` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Source commit | `d4f47ae` |
+| Published digest | `sha256:2fbd0d4ce5b7d32c597b2341966629812f25289ae189c8b0cfc0348eef0eed52` |
 
 ## 1. First-run setup
 
@@ -71,8 +80,9 @@ now recognises `reset-password` as a CLI subcommand.
   `auth.json` ownership preserved.
 - Session survived container recreation before reset; after reset it was
   invalidated without restarting the service.
-- Final image built and exercised locally; release publication is recorded in
-  the release entry when complete.
+- Final image built; version and `latest` share digest
+  `sha256:2fbd0d4ce5b7d32c597b2341966629812f25289ae189c8b0cfc0348eef0eed52`
+  after the release build-test passed.
 
 ## 6. Not changed
 

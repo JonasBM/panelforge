@@ -8,8 +8,10 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
   automatically with no setup token; account creation is atomic and disabled
   after the administrator exists. `panelforge reset-password` provides local
   Argon2id recovery and invalidates all sessions immediately via the auth
-  epoch. Existing accounts are preserved. See `docs/auth.md`, decision 0018 and
-  `docs/release-0.1.0-rc.9.md`.
+  epoch. Existing accounts are preserved. Published as `v0.1.0-rc.9` (GHCR
+  digest
+  `sha256:2fbd0d4ce5b7d32c597b2341966629812f25289ae189c8b0cfc0348eef0eed52`).
+  See `docs/auth.md`, decision 0018 and `docs/release-0.1.0-rc.9.md`.
 
 - **RC8 configuration ownership (2026-12-05):** deployment templates now contain
   only infrastructure (mounts, host port, PUID/PGID, timezone, resource limits,
