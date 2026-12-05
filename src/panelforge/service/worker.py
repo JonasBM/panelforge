@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from ..cbz import open_archive
-from ..detection.framing import frame_panel_set, geometry_margin
+from ..detection.framing import frame_panel_set, geometry_margin, text_boxes_from_report
 from ..detection.kumiko import KUMIKO_VERSION, KumikoDetector
 from ..detection.review import apply_review_severities, reconcile_after_framing
-from ..errors import PanelDataError
+from ..errors import InputError, PanelDataError
 from ..exporters import export_kfx
 from ..exporters.kfx import KFX_EXPORTER_VERSION
 from ..imaging import load_pages, pages_to_descriptors
@@ -25,8 +25,10 @@ from ..metadata.config import MetadataConfig
 from ..metadata.cover import extract_cover
 from ..metadata.enrich import resolve_metadata
 from ..metadata.filenames import parse_filename
+from ..metadata.model import BookMetadata
 from ..metadata.opf import build_opf
 from ..models import PanelSet
+from ..organization.identity import LogicalIdentity
 from ..preview import render_previews
 from ..validation import validate_kfx
 from . import cwa
@@ -189,6 +191,257 @@ def _cached_panels(settings: ServiceSettings, db: Database, book: dict[str, Any]
     return panel_set, report, warnings, str(manifest.get("detector_version") or "kumiko-cached")
 
 
+def _ensure_logical_identity(db: Database, book: dict[str, Any],
+                             metadata: BookMetadata) -> str:
+    existing = db.get_logical_book(int(book["id"]))
+    if existing and existing.get("logical_id"):
+        return str(existing["logical_id"])
+    identity = LogicalIdentity(
+        series=metadata.series or str(book.get("series") or ""),
+        language=metadata.language,
+        publication_type="manga",
+        volume=metadata.volume or str(book.get("volume") or ""),
+        chapter=metadata.chapter or str(book.get("chapter") or ""),
+        chapter_kind=metadata.chapter_kind,
+    )
+    db.upsert_logical_book(
+        int(book["id"]), logical_id=identity.logical_id, source_kind="archive",
+        language=metadata.language, publication_type=identity.publication_type,
+    )
+    return identity.logical_id
+
+
+def _virtual_sources(settings: ServiceSettings, db: Database, book: dict[str, Any]
+                     ) -> tuple[list[Any], list[Any], list[dict[str, Any]], str, int]:
+    sources = db.get_book_sources(int(book["id"]))
+    if not sources:
+        raise PanelDataError("virtual book has no source archives")
+    library = settings.library(book["library_id"])
+    archives: list[Any] = []
+    pages: list[Any] = []
+    source_rows: list[dict[str, Any]] = []
+    hashes: list[str] = []
+    total_size = 0
+    for source in sources:
+        source_book = db.get_book(int(source["source_book_id"])) if source.get("source_book_id") else None
+        rel = str(source.get("source_relative_path") or (source_book or {}).get("relative_path") or "")
+        path = safe_join(library.path, rel)
+        if not path.is_file():
+            raise SourceChanged(f"virtual source missing: {rel}")
+        sha = _sha256(path)
+        expected = str(source.get("source_sha256") or "")
+        if expected and sha != expected:
+            raise SourceChanged(f"virtual source changed: {rel}")
+        archive = open_archive(path)
+        part = load_pages(archive)
+        archives.append(archive)
+        pages.extend(part)
+        hashes.append(sha)
+        total_size += path.stat().st_size
+        source_rows.append({
+            "book_id": int(source["source_book_id"]) if source.get("source_book_id") else None,
+            "relative_path": rel,
+            "sha256": sha,
+            "page_count": len(part),
+            "page_start": len(pages) - len(part),
+            "page_end": len(pages),
+            "source_book": source_book,
+        })
+    composite = hashlib.sha256("\n".join(hashes).encode("utf-8")).hexdigest()
+    return archives, pages, source_rows, composite, total_size
+
+
+def _cached_virtual_panels(settings: ServiceSettings, db: Database, sources: list[dict[str, Any]],
+                           *, force: bool
+                           ) -> tuple[PanelSet | None, dict[int, list[dict[str, Any]]], str | None]:
+    if force:
+        return None, {}, None
+    merged = PanelSet(book={"reading_direction": "rtl"}, pages=[])
+    boxes: dict[int, list[dict[str, Any]]] = {}
+    offset = 0
+    detector_version: str | None = None
+    for position, source in enumerate(sources):
+        source_book = source.get("source_book")
+        if not source_book:
+            return None, {}, None
+        cached, report, _warnings, version = _cached_panels(
+            settings, db, source_book, str(source["sha256"]), force=False
+        )
+        if cached is None:
+            return None, {}, None
+        detector_version = detector_version or version
+        for page in cached.pages:
+            page.index = offset + page.index
+            for panel in page.panels:
+                panel.id = f"s{position + 1}-{panel.id}"
+            merged.pages.append(page)
+        for index, values in text_boxes_from_report(report).items():
+            boxes[offset + index] = values
+        offset += int(source["page_count"])
+    if not merged.pages:
+        return None, {}, None
+    merged.book = {"reading_direction": "ltr"}
+    return merged, boxes, detector_version
+
+
+def _process_virtual_job(settings: ServiceSettings, db: Database, job: dict[str, Any],
+                         book: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    job_id = int(job["id"])
+    _check_cancel(db, job_id)
+    db.set_stage(job_id, "detecting", progress=0.05, message="loading virtual volume sources")
+    archives, pages, sources, source_sha, source_size = _virtual_sources(settings, db, book)
+    if not pages:
+        raise InputError("virtual volume contains no pages")
+    metadata_data = db.get_book_metadata(int(book["id"])) or {}
+    metadata = BookMetadata.from_dict(metadata_data)
+    if not metadata.series:
+        metadata.series = str(book.get("series") or "")
+    if not metadata.title:
+        metadata.title = str(book.get("title") or book["relative_path"])
+        metadata.display_title = metadata.display_title or metadata.title
+    force = str(job.get("action") or "convert") in {"redetect", "rebuild"}
+    cached, cached_boxes, cached_detector = _cached_virtual_panels(
+        settings, db, sources, force=force
+    )
+    if cached is not None:
+        panel_set = cached
+        detector_version = cached_detector or "virtual-cached"
+        report = {
+            "schema": "panelforge.detection-report",
+            "version": 1,
+            "source_sha256": source_sha,
+            "direction": book["direction"],
+            "pages": len(pages),
+            "panels": panel_set.panel_count(),
+            "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
+            "stats": {"cached": True},
+        }
+        warnings = ["assembled from cached chapter detection"]
+    else:
+        db.set_stage(job_id, "detecting", progress=0.15, message="detecting virtual volume")
+        panel_set, report, warnings = _detect(
+            settings, book, pages, book["direction"],
+        )
+        detector_version = _detector_identity(settings)
+        cached_boxes = {}
+    panel_set.book.update({
+        "title": metadata.display_title or metadata.title,
+        "author": metadata.author,
+        "publisher": metadata.publisher,
+        "language": metadata.language,
+        "description": metadata.description,
+        "series": metadata.series,
+        "volume": metadata.volume,
+        "chapter": metadata.chapter,
+        "reading_direction": book["direction"],
+        "metadata": metadata.to_dict(),
+        "source": {
+            "name": f"virtual:{book['logical_id'] if 'logical_id' in book else book['id']}",
+            "sha256": source_sha,
+            "size": source_size,
+            "page_count": len(pages),
+            "sources": [
+                {"path": source["relative_path"], "sha256": source["sha256"],
+                 "page_start": source["page_start"], "page_end": source["page_end"]}
+                for source in sources
+            ],
+        },
+    })
+    descriptors = pages_to_descriptors(pages)
+    framing_margin = _framing_margin(settings)
+    panel_set.reconcile(descriptors, direction=book["direction"], margin=framing_margin)
+    report = dict(report or {})
+    report["framing"] = frame_panel_set(
+        panel_set, pages=pages, report=report, policy=settings.framing,
+        legacy_margin=0.03, text_boxes_by_page=cached_boxes or None,
+    )
+    reconcile_after_framing(panel_set, report["framing"])
+    panel_set.validate(margin=framing_margin)
+    review_required = any(p.review_required for p in panel_set.pages)
+    review_reasons = sorted({r for p in panel_set.pages for r in p.review_reasons})
+    report.update({
+        "schema": "panelforge.detection-report",
+        "version": report.get("version", 1),
+        "source_sha256": source_sha,
+        "detector_version": detector_version,
+        "direction": book["direction"],
+        "pages": len(pages),
+        "panels": panel_set.panel_count(),
+        "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
+        "review_policy": db.effective_review_policy(book, settings.review_policy),
+        "metadata_source": metadata.metadata_source,
+        "virtual_sources": [
+            {"path": source["relative_path"], "sha256": source["sha256"],
+             "page_start": source["page_start"], "page_end": source["page_end"]}
+            for source in sources
+        ],
+    })
+    db.set_stage(job_id, "exporting", progress=0.65, message="building virtual KFX")
+    kfx_path = workdir / "book.kfx"
+    title = metadata.display_title or metadata.title or book["title"]
+    cover_index = metadata.cover_page if metadata.cover_page is not None else 0
+    if cover_index < 0 or cover_index >= len(pages):
+        cover_index = 0
+    export_kfx(
+        pages, panel_set, kfx_path, title=title, author=metadata.author,
+        publisher=metadata.publisher, language=metadata.language or "en",
+        description=metadata.description, direction=book["direction"],
+        margin=framing_margin, cover_page=cover_index,
+    )
+    validation = validate_kfx(kfx_path, panel_set)
+    if not validation.ok:
+        raise RuntimeError("KFX validation failed: " + "; ".join(validation.errors))
+    first_archive = archives[0]
+    cover_sidecar = extract_cover(first_archive, min(cover_index, len(pages) - 1))
+    cover_filename = Path(book["relative_path"]).with_suffix("").name + f".cover.{cover_sidecar.extension}"
+    logical_id = _ensure_logical_identity(db, book, metadata)
+    opf_bytes = build_opf(
+        metadata, source_sha256=source_sha, cover_filename=cover_filename,
+        cover_media_type=cover_sidecar.media_type, logical_id=logical_id,
+    )
+    metadata_json = json.dumps(metadata.to_dict(), indent=2, ensure_ascii=False) + "\n"
+    publish_output = not (review_required and db.effective_review_policy(book, settings.review_policy) == "require")
+    publication = publish(
+        settings, db, book=book, job_id=job_id, kfx_path=kfx_path,
+        panels_json=panel_set.to_json(), detection_report=report,
+        previews={}, source_sha256=source_sha, detector_version=detector_version,
+        exporter_version=KFX_EXPORTER_VERSION, review_required=review_required,
+        review_reasons=review_reasons, page_count=len(pages), publish_output=publish_output,
+        metadata_json=metadata_json, opf_bytes=opf_bytes,
+        cover_bytes=cover_sidecar.data, cover_extension=cover_sidecar.extension,
+        metadata_source=metadata.metadata_source,
+        external_ids=metadata.external_ids.to_dict(),
+    )
+    if publish_output and settings.cwa.enabled:
+        try:
+            cwa.submit_book(
+                settings, db, book=book, kfx=publication.output_path,
+                opf_bytes=opf_bytes, cover_bytes=cover_sidecar.data,
+                cover_extension=cover_sidecar.extension, metadata=metadata,
+            )
+        except Exception as exc:
+            log.warning("CWA handoff failed for virtual book %s: %s", book["id"], exc)
+            try:
+                cwa.record_failure(
+                    settings, db, book=book, kfx=publication.output_path, error=str(exc),
+                )
+            except Exception:
+                log.exception("could not record CWA handoff failure")
+    db.log_event("info", "completed", f"published virtual {publication.output_relpath}",
+                 book_id=book["id"], job_id=job_id)
+    shutil.rmtree(workdir, ignore_errors=True)
+    return {
+        "job": job_id, "book_id": book["id"],
+        "state": "needs_review" if not publish_output else (
+            "completed_with_warnings" if review_required else "completed"
+        ),
+        "panels": panel_set.panel_count(), "pages": len(pages),
+        "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
+        "output": publication.output_relpath, "warnings": warnings,
+        "source_count": len(sources),
+    }
+
+
 def _detect(
     settings: ServiceSettings, book: dict[str, Any], pages: list,
     direction: str, *, progress=None,
@@ -261,6 +514,13 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
     if workdir.exists():
         shutil.rmtree(workdir, ignore_errors=True)
     workdir.mkdir(parents=True, exist_ok=True)
+    logical = db.get_logical_book(int(book["id"]))
+    if logical and logical.get("source_kind") == "virtual":
+        try:
+            return _process_virtual_job(settings, db, job, book, workdir)
+        except Exception:
+            shutil.rmtree(workdir, ignore_errors=True)
+            raise
     try:
         _check_cancel(db, job_id)
         db.set_stage(job_id, "detecting", progress=0.05, message="verifying source")
@@ -424,10 +684,12 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             Path(book["relative_path"]).with_suffix("").name
             + f".cover.{cover_sidecar.extension}"
         )
+        logical_id = _ensure_logical_identity(db, book, metadata)
         opf_bytes = build_opf(
             metadata, source_sha256=source_sha,
             cover_filename=cover_filename,
             cover_media_type=cover_sidecar.media_type,
+            logical_id=logical_id,
         )
         metadata_json = json.dumps(metadata.to_dict(), indent=2, ensure_ascii=False) + "\n"
         previews: dict[str, bytes] = {}

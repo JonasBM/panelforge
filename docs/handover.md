@@ -1,9 +1,15 @@
 # Handover — Phase 1 accepted, Phase 2 revised after device feedback
 
-Date: 2026-12-04. Repository: `https://github.com/JonasBM/panelforge`.
+Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC7 implementation review candidate (2026-12-05, local only):** storage
+  consolidation under `/panelforge` with one restricted `/exchange`; logical
+  identity migration v5; volume-first planner and virtual-volume worker;
+  AVIF input; CWA exchange adapter plus independent metadata-reader asset.
+  Tested against official CWA v4.0.8/Calibre 9.1.0. Not published, deployed or
+  bulk-run. See `docs/release-0.1.0-rc.7.md`.
 - **Cover fix (2026-12-03, device-confirmed):** PDOC thumbnail and Guided View
   passed; EBOK thumbnail failed. Production now uses PDOC with stable ASIN and
   `$214` thumbnail. Existing outputs are marked for re-export.
@@ -78,15 +84,10 @@ Date: 2026-12-04. Repository: `https://github.com/JonasBM/panelforge`.
   `calibredb` handoff; CWA remains separate and its DB is never accessed.
   FMA Vol.06 pilot used cached panels (190 pages/908 panels), enriched author
   and exact page-1 JPEG cover. Published in RC5; no deployment or device test.
-- **Persistent CWA integration (2026-12-04, local validation):** completed KFX
-  is handed to CWA's normal ingest with an OPF/cover sidecar store. A Calibre
-  metadata-reader plugin supplies title/authors/series/index/identifiers/cover
-  before add; a receipt plugin records the CWA book id. SQLite outbox migration
-  v4 provides idempotent submit/retry state; CWA duplicate handling `ignore`
-  prevents repeat records. Tested with upstream CWA `v4.0.8` / Calibre 9.1.0:
-  exact KFX/cover checksums, one record after repeated publication, and
-  ordinary KFX unaffected. Disabled by default. See
-  `docs/cwa-integration.md`.
+- **RC6 CWA integration (superseded by RC7):** used a sidecar store, a
+  metadata-reader plugin and a receipt plugin with duplicate handling
+  `ignore`. RC7 removes the receipt/installer and uses the `/exchange` adapter
+  design described in `docs/cwa-integration.md`.
 - **Metadata provenance fix (2026-12-04):** absent ComicInfo no longer reports
   `metadata_source=comicinfo`; regression-tested with a no-ComicInfo merge.
 - **Calibre integration pilot prepared (2026-12-04, local only):** an isolated
@@ -152,7 +153,7 @@ Date: 2026-12-04. Repository: `https://github.com/JonasBM/panelforge`.
 | Review-gated publication | Implemented | default require/warn/full-page policies |
 | Lossless PNG / JPEG pass-through | Implemented, verified in KFX | all 98 source pages present byte-for-byte |
 | Manual panel editor UI | Not implemented | overrides JSON pipeline supported |
-| Chapter aggregation / automatic CWA ingest | Not implemented | later milestones; explicit Calibre OPF/KFX handoff is implemented |
+| Chapter aggregation / CWA exchange | Implemented for RC7 review | planner + virtual volumes + administrator-owned adapter; not published |
 
 ## 3. Phase 1 device validation (user-reported)
 

@@ -27,8 +27,8 @@ Template defaults:
 | WebUI port | container `8080`, host configurable |
 | `/config` | `/mnt/user/appdata/panelforge` RW |
 | `/input/manga` | `/mnt/user/manga` RO |
-| `/output` | `/mnt/user/panelforge/books` RW |
-| `/metadata` | `/mnt/user/panelforge/metadata` RW |
+| `/panelforge` | `/mnt/user/BIBLIOTECA/PanelForge` RW (contains `Books/` and `Metadata/`) |
+| `/exchange` | `/mnt/user/BIBLIOTECA/inbox/panelforge` RW (optional, CWA adapter only) |
 | `/work` | `/mnt/user/appdata/panelforge/work` RW |
 | PUID/PGID | `99`/`100` (verify against share permissions) |
 | TZ | `America/Sao_Paulo` |
@@ -41,8 +41,8 @@ Template defaults:
 | Software Vulkan | `PANELFORGE_ALLOW_SOFTWARE_VULKAN=false` by default |
 | Metadata enrichment | `PANELFORGE_METADATA_ENRICH=false` by default; set true and configure Mangarr URL/API key |
 | Mangarr API key | masked `PANELFORGE_MANGARR_API_KEY`; never stored by PanelForge, protect Unraid config backups |
-| CWA handoff | `PANELFORGE_CWA_ENABLED=false`; requires optional path mappings |
-| CWA paths | `PANELFORGE_CWA_INGEST_DIR`, `PANELFORGE_CWA_HANDOFF_DIR`, `PANELFORGE_CWA_CALIBRE_CONFIG_DIR`; CWA plugin path `PANELFORGE_CWA_PLUGIN_DIR` |
+| CWA handoff | `PANELFORGE_CWA_ENABLED=false`; requires the optional `/exchange` mapping and administrator-owned CWA adapter |
+| CWA exchange | `PANELFORGE_CWA_EXCHANGE_DIR=/exchange` |
 | CPU/memory | `--cpus=2 --memory=4g` (ExtraParams) |
 
 The WebUI URL is `http://[IP]:[PORT:8080]/`. If 8080 is in use, choose another
@@ -69,8 +69,7 @@ tiering.
 
 ## PUID/PGID and permissions
 
-The entrypoint creates and chowns `/config`, `/output`, `/metadata` and `/work`
-to PUID/PGID, then drops privileges. It never chowns `/input`; the source
+The entrypoint creates and chowns `/config`, `/panelforge/Books`, `/panelforge/Metadata`, `/exchange` (when mounted) and `/work` to PUID/PGID, then drops privileges. It never chowns `/input`; the source
 library must be readable by PUID/PGID and is mounted read-only. If you start the
 container with `--user`, the entrypoint leaves the unprivileged UID alone.
 
@@ -107,29 +106,13 @@ inside the image and benchmark/report output goes under `/work`.
   variable (`PANELFORGE_MANGARR_API_KEY`) in the Unraid container WebUI. The
   key survives container recreation, is never stored by PanelForge, and must
   not contain credentials in the URL. Never access Mangarr's database.
-- **Calibre-Web-Automated:** optional persistent KFX handoff is implemented
-  through CWA's own ingest service and a Calibre metadata-reader plugin. It is
-  disabled by default. In the Unraid WebUI add PanelForge path mappings for the
-  CWA ingest folder, CWA `.config/calibre` and a CWA `panelforge-cwa` sidecar
-  folder, then use **Settings → CWA Calibre plugin → Install / repair** and
-  enable the integration. In CWA Settings add `KFX` to Auto-Convert ignored
-  formats and set duplicate handling to `ignore`. PanelForge never writes the
-  CWA library or database and does not run an external `calibredb` writer. See
-  [cwa-integration.md](cwa-integration.md). The earlier manual
-  `~/panelforge-test/calibre-pilot/` package remains a fallback test only.
+- **Calibre-Web-Automated:** optional and disabled by default. PanelForge
+  writes only to the restricted `/exchange` mount; CWA's administrator installs
+  the versioned metadata-reader plugin and `CWA_INGEST_PROCESSOR_CMD` adapter
+  on the CWA side. No CWA config, library or database access is required. See
+  [cwa-integration.md](cwa-integration.md). The exchange host directory must be
+  the `panelforge` child of CWA's existing `/cwa-book-ingest` host mapping.
 
-  PanelForge path mappings for this integration (host examples):
-
-  | Host | Container | Mode |
-  |---|---|---|
-  | CWA ingest folder | `/cwa-book-ingest` | RW |
-  | `<CWA appdata>/.config/calibre` | `/cwa-calibre-config` | RW |
-  | `<CWA appdata>/panelforge-cwa` | `/cwa-handoff` | RW |
-
-  CWA already sees the handoff directory as `/config/panelforge-cwa` through
-  its existing `/config` mount. Add `KFX` to CWA Auto-Convert ignored formats,
-  set duplicate handling to `ignore`, then use PanelForge Settings to install
-  the Calibre plugins and enable the handoff.
 - **KCC:** independent; PanelForge does not use its temp directory or modify its
   outputs. The containers can coexist.
 - Do not add `kcc-cloud` or `kckfxgen` as PanelForge dependencies.
@@ -154,8 +137,8 @@ runtime is redesigned. No GPU, privileged mode or Docker socket is needed.
 
 - Back up `/config` (especially `panelforge.db` and `settings.json`) with the
   Unraid appdata backup or `panelforge backup`.
-- `/metadata` holds durable panels/manifests; `/output` holds books. Preserve
-  both.
+- `/panelforge/Metadata` holds durable panels/manifests; `/panelforge/Books`
+  holds books. Preserve both under the parent.
 - If the database is lost, `panelforge reindex --config-dir /config`
   rebuilds the index from sources and manifests; it does not convert or delete.
 - A missing source never deletes a generated book; it is marked for review.

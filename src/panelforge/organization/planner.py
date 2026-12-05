@@ -1,0 +1,475 @@
+"""Read-only volume/chapter planning and virtual-volume preparation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ..metadata.filenames import normalize_series_key
+from ..service.db import Database
+from ..service.settings import ServiceSettings
+from .identity import LogicalIdentity, normalize_key, source_revision_id
+
+
+@dataclass
+class PlanSource:
+    book_id: int
+    library_id: str
+    relative_path: str
+    source_sha256: str
+    source_size: int
+    page_count: int
+    direction: str = "rtl"
+    volume: str = ""
+    chapter: str = ""
+    chapter_kind: str = "none"
+    title: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "book_id": self.book_id,
+            "library_id": self.library_id,
+            "relative_path": self.relative_path,
+            "source_sha256": self.source_sha256,
+            "source_size": self.source_size,
+            "page_count": self.page_count,
+            "direction": self.direction,
+            "volume": self.volume,
+            "chapter": self.chapter,
+            "chapter_kind": self.chapter_kind,
+            "title": self.title,
+        }
+
+
+@dataclass
+class PlanItem:
+    identity: LogicalIdentity
+    kind: str
+    sources: list[PlanSource]
+    title: str
+    direction: str = "rtl"
+    complete: bool = True
+    ambiguous: bool = False
+    suppressed_source_ids: list[int] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+    alternate_editions: list[str] = field(default_factory=list)
+
+    @property
+    def logical_id(self) -> str:
+        return self.identity.logical_id
+
+    @property
+    def page_count(self) -> int:
+        return sum(source.page_count for source in self.sources)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "logical_id": self.logical_id,
+            "kind": self.kind,
+            "series": self.identity.series,
+            "edition": self.identity.edition,
+            "language": self.identity.language,
+            "publication_type": self.identity.publication_type,
+            "volume": self.identity.volume,
+            "chapter": self.identity.chapter,
+            "chapter_kind": self.identity.chapter_kind,
+            "title": self.title,
+            "direction": self.direction,
+            "page_count": self.page_count,
+            "complete": self.complete,
+            "ambiguous": self.ambiguous,
+            "reasons": list(self.reasons),
+            "alternate_editions": list(self.alternate_editions),
+            "suppressed_source_ids": list(self.suppressed_source_ids),
+            "sources": [source.to_dict() for source in self.sources],
+        }
+
+
+@dataclass
+class Plan:
+    items: list[PlanItem] = field(default_factory=list)
+    suppressed: list[dict[str, Any]] = field(default_factory=list)
+    unknown: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": "panelforge.plan",
+            "version": 1,
+            "items": [item.to_dict() for item in self.items],
+            "suppressed": list(self.suppressed),
+            "unknown": list(self.unknown),
+            "counts": {
+                "items": len(self.items),
+                "virtual_volumes": sum(1 for item in self.items if item.kind == "virtual_volume"),
+                "volumes": sum(1 for item in self.items if item.kind == "volume"),
+                "chapters": sum(1 for item in self.items if item.kind == "chapter"),
+                "specials": sum(1 for item in self.items if item.kind == "special"),
+                "ambiguous": sum(1 for item in self.items if item.ambiguous),
+            },
+        }
+
+
+@dataclass
+class _Entry:
+    source: PlanSource
+    series: str
+    language: str
+    edition: str
+    publication_type: str
+    is_special: bool
+
+
+def _metadata_value(metadata: dict[str, Any] | None, name: str, default: Any = "") -> Any:
+    fields = (metadata or {}).get("fields") or {}
+    entry = fields.get(name) or {}
+    return entry.get("value", default)
+
+
+def _series_key(entry: _Entry) -> tuple[str, str, str, str]:
+    return (
+        normalize_key(entry.series),
+        normalize_key(entry.edition),
+        normalize_key(entry.language),
+        normalize_key(entry.publication_type),
+    )
+
+
+def _display_volume(volume: str) -> str:
+    text = (volume or "").strip()
+    return text or "unknown"
+
+
+def _safe_component(value: str, fallback: str = "Unknown") -> str:
+    text = "".join(ch for ch in (value or "") if ch not in '/\\\x00').strip()
+    return text or fallback
+
+
+def _chapter_volume_from_mangarr(
+    mangarr: dict[str, Any] | None, series: str, chapter: str
+) -> str:
+    if not mangarr or not chapter:
+        return ""
+    detail = mangarr.get(normalize_series_key(series)) or mangarr.get(series)
+    if not isinstance(detail, dict):
+        return ""
+    for item in detail.get("chapters") or []:
+        number = str(item.get("number") or "")
+        if number == chapter or normalize_key(number) == normalize_key(chapter):
+            return str(item.get("volume") or "")
+    return ""
+
+
+def _mangarr_volume_chapters(mangarr: dict[str, Any] | None, series: str) -> dict[str, set[str]]:
+    if not mangarr:
+        return {}
+    detail = mangarr.get(normalize_series_key(series)) or mangarr.get(series)
+    if not isinstance(detail, dict):
+        return {}
+    result: dict[str, set[str]] = {}
+    for item in detail.get("chapters") or []:
+        volume = str(item.get("volume") or "")
+        number = str(item.get("number") or "")
+        if volume and number:
+            result.setdefault(volume, set()).add(number)
+    return result
+
+
+def build_plan(
+    settings: ServiceSettings,
+    db: Database,
+    *,
+    mangarr_series: dict[str, Any] | None = None,
+    chapter_first: set[str] | None = None,
+) -> Plan:
+    """Build a read-only plan; no source or queue state is changed."""
+    chapter_first = chapter_first or set()
+    entries: list[_Entry] = []
+    for library in settings.libraries:
+        for book in db.list_books(library_id=library.id, limit=1_000_000):
+            logical = db.get_logical_book(int(book["id"]))
+            if logical and logical.get("source_kind") == "virtual":
+                continue
+            metadata = db.get_book_metadata(int(book["id"])) or {}
+            series = str(book.get("series") or _metadata_value(metadata, "series") or "")
+            volume = str(book.get("volume") or _metadata_value(metadata, "volume") or "")
+            chapter = str(book.get("chapter") or _metadata_value(metadata, "chapter") or "")
+            chapter_kind = str(
+                metadata.get("chapter_kind") or ("special" if chapter and not chapter[:1].isdigit() else "none")
+            )
+            language = str(_metadata_value(metadata, "language", "") or "")
+            # Edition is intentionally conservative. Only an explicit edition
+            # marker in the path is used, never a guessed translation.
+            path_parts = [part.casefold() for part in Path(book["relative_path"]).parts]
+            edition = ""
+            for marker in ("official", "colored", "colour", "digital", "scanlation", "raw"):
+                if any(marker in part for part in path_parts):
+                    edition = marker
+                    break
+            publication_type = "light_novel" if any(
+                marker in path_parts for marker in ("novel", "light novel", "ln")
+            ) else "manga"
+            source = PlanSource(
+                book_id=int(book["id"]),
+                library_id=library.id,
+                relative_path=book["relative_path"],
+                source_sha256=book["source_sha256"] or "",
+                source_size=int(book.get("source_size") or 0),
+                page_count=int(book.get("page_count") or 0),
+                direction=str(book.get("direction") or "rtl"),
+                volume=volume,
+                chapter=chapter,
+                chapter_kind=chapter_kind,
+                title=str(book.get("title") or ""),
+            )
+            entries.append(_Entry(
+                source=source, series=series, language=language, edition=edition,
+                publication_type=publication_type,
+                is_special=chapter_kind in {"special", "range"},
+            ))
+
+    plan = Plan()
+    groups: dict[tuple[str, str, str, str], list[_Entry]] = {}
+    for entry in entries:
+        groups.setdefault(_series_key(entry), []).append(entry)
+
+    for group in groups.values():
+        series = group[0].series
+        chapter_first_policy = normalize_key(series) in {normalize_key(x) for x in chapter_first}
+        volume_archives: dict[str, list[_Entry]] = {}
+        chapters: list[_Entry] = []
+        for entry in group:
+            if entry.source.chapter:
+                chapters.append(entry)
+            elif entry.source.volume:
+                volume_archives.setdefault(entry.source.volume, []).append(entry)
+            else:
+                plan.unknown.append({
+                    "source": entry.source.to_dict(),
+                    "reason": "no volume or chapter identity",
+                    "series": entry.series,
+                })
+
+        selected_volumes: dict[str, _Entry] = {}
+        if chapter_first_policy:
+            for volume, candidates in volume_archives.items():
+                plan.unknown.append({
+                    "series": series,
+                    "volume": volume,
+                    "reason": "chapter-first policy; volume archive not selected",
+                    "candidates": [c.source.to_dict() for c in candidates],
+                })
+        else:
+            for volume, candidates in volume_archives.items():
+                candidates = sorted(candidates, key=lambda e: (e.source.relative_path.casefold(), e.source.book_id))
+                selected_volumes[volume] = candidates[0]
+                if len(candidates) > 1:
+                    plan.unknown.append({
+                        "series": series,
+                        "volume": volume,
+                        "reason": "multiple volume archives; selected one deterministically",
+                        "candidates": [c.source.to_dict() for c in candidates],
+                    })
+
+        suppressed_ids: set[int] = set()
+        for volume, entry in selected_volumes.items():
+            identity = LogicalIdentity(
+                series=series, edition=entry.edition, language=entry.language,
+                publication_type=entry.publication_type, volume=volume,
+            )
+            plan.items.append(PlanItem(
+                identity=identity, kind="volume", sources=[entry.source],
+                title=entry.source.title or f"{series} Vol. {volume}",
+                direction=entry.source.direction,
+                alternate_editions=[c.source.relative_path for c in volume_archives[volume][1:]],
+            ))
+            for chapter in chapters:
+                mapped = chapter.source.volume or _chapter_volume_from_mangarr(
+                    mangarr_series, series, chapter.source.chapter
+                )
+                if mapped == volume:
+                    suppressed_ids.add(chapter.source.book_id)
+                    plan.suppressed.append({
+                        "source": chapter.source.to_dict(),
+                        "reason": f"overlaps existing volume archive {volume}",
+                        "logical_id": identity.logical_id,
+                    })
+
+        chapters_by_volume: dict[str, list[_Entry]] = {}
+        for chapter in chapters:
+            if chapter.source.book_id in suppressed_ids:
+                continue
+            mapped = chapter.source.volume or _chapter_volume_from_mangarr(
+                mangarr_series, series, chapter.source.chapter
+            )
+            if chapter.is_special:
+                identity = LogicalIdentity(
+                    series=series, edition=chapter.edition, language=chapter.language,
+                    publication_type=chapter.publication_type, chapter=chapter.source.chapter,
+                    chapter_kind=chapter.source.chapter_kind or "special",
+                )
+                plan.items.append(PlanItem(
+                    identity=identity, kind="special", sources=[chapter.source],
+                    title=chapter.source.title or f"{series} {chapter.source.chapter}",
+                    direction=chapter.source.direction,
+                ))
+            elif chapter_first_policy:
+                plan.items.append(PlanItem(
+                    identity=LogicalIdentity(
+                        series=series, edition=chapter.edition, language=chapter.language,
+                        publication_type=chapter.publication_type,
+                        volume=chapter.source.volume, chapter=chapter.source.chapter,
+                        chapter_kind=chapter.source.chapter_kind,
+                    ),
+                    kind="chapter", sources=[chapter.source],
+                    title=chapter.source.title or f"{series} {chapter.source.chapter}",
+                    direction=chapter.source.direction,
+                ))
+            elif mapped:
+                chapters_by_volume.setdefault(mapped, []).append(chapter)
+            else:
+                plan.items.append(PlanItem(
+                    identity=LogicalIdentity(
+                        series=series, edition=chapter.edition, language=chapter.language,
+                        publication_type=chapter.publication_type,
+                        chapter=chapter.source.chapter,
+                        chapter_kind=chapter.source.chapter_kind,
+                    ),
+                    kind="chapter", sources=[chapter.source],
+                    title=chapter.source.title or f"{series} {chapter.source.chapter}",
+                    direction=chapter.source.direction,
+                    ambiguous=True,
+                    reasons=["volume assignment unknown"],
+                ))
+
+        expected = _mangarr_volume_chapters(mangarr_series, series)
+        for volume, members in sorted(chapters_by_volume.items(), key=lambda item: item[0]):
+            members.sort(key=lambda e: _chapter_sort(e.source.chapter))
+            source_ids = [e.source.book_id for e in members]
+            suppressed_ids.update(source_ids)
+            identity = LogicalIdentity(
+                series=series, edition=members[0].edition, language=members[0].language,
+                publication_type=members[0].publication_type, volume=volume,
+            )
+            known = expected.get(volume)
+            present = {e.source.chapter for e in members}
+            complete = bool(known) and known.issubset(present) if known else False
+            reasons = []
+            if not known:
+                reasons.append("Mangarr volume chapter list unavailable; completeness unknown")
+            elif not known.issubset(present):
+                reasons.append("missing chapters: " + ", ".join(sorted(known - present)))
+            if len(members) < 2:
+                reasons.append("virtual volume has fewer than two chapters")
+            plan.items.append(PlanItem(
+                identity=identity, kind="virtual_volume", sources=[e.source for e in members],
+                title=f"{series} Vol. {volume}", complete=complete,
+                direction=members[0].source.direction,
+                reasons=reasons,
+                suppressed_source_ids=source_ids,
+            ))
+            for entry in members:
+                plan.suppressed.append({
+                    "source": entry.source.to_dict(),
+                    "reason": f"assembled into virtual volume {volume}",
+                    "logical_id": identity.logical_id,
+                })
+
+        # A complete volume archive suppresses all chapters mapped to its
+        # volume, even when chapter metadata was unavailable.
+        for item in plan.items:
+            if item.kind in {"volume", "virtual_volume"}:
+                item.suppressed_source_ids = sorted(set(item.suppressed_source_ids) | {
+                    s["source"]["book_id"] for s in plan.suppressed
+                    if s["logical_id"] == item.logical_id
+                })
+    return plan
+
+
+def _chapter_sort(value: str) -> tuple:
+    import re
+    parts = re.split(r"(\d+(?:\.\d+)?)", value or "")
+    result = []
+    for part in parts:
+        try:
+            result.append(float(part))
+        except ValueError:
+            result.append(part.casefold())
+    return tuple(result)
+
+
+def commit_plan(
+    settings: ServiceSettings,
+    db: Database,
+    plan: Plan,
+    selected_logical_ids: list[str],
+) -> list[int]:
+    """Create virtual books/suppressions and return book ids to queue.
+
+    No conversion is started here; the caller uses the normal queue.
+    """
+    selected = set(selected_logical_ids)
+    book_ids: list[int] = []
+    suppressions = [
+        {
+            "source_book_id": int(source["source"]["book_id"]),
+            "logical_id": source["logical_id"],
+            "reason": source["reason"],
+        }
+        for source in plan.suppressed
+    ]
+    db.set_source_suppressions(suppressions)
+    for item in plan.items:
+        if item.logical_id not in selected:
+            continue
+        direction = item.direction or "rtl"
+        if item.kind == "virtual_volume":
+            suffix = ""
+            if item.identity.edition:
+                suffix += f" [{_safe_component(item.identity.edition)}]"
+            if item.identity.language:
+                suffix += f" [{_safe_component(item.identity.language)}]"
+            rel = (
+                f"{_safe_component(item.identity.series)}/"
+                f"Vol. {_safe_component(item.identity.volume)}{suffix}.pfvirtual"
+            )
+            composite = source_revision_id([s.source_sha256 for s in item.sources])
+            book_id, _created, _changed = db.upsert_book({
+                "library_id": item.sources[0].library_id,
+                "relative_path": rel,
+                "source_size": sum(s.source_size for s in item.sources),
+                "source_mtime_ns": 0,
+                "source_sha256": composite,
+                "series": item.identity.series,
+                "volume": item.identity.volume,
+                "chapter": "",
+                "title": item.title,
+                "direction": direction,
+                "page_count": item.page_count,
+                "profile": settings.profile,
+            })
+            db.set_book_sources(book_id, [{
+                "source_book_id": s.book_id,
+                "source_relative_path": s.relative_path,
+                "source_sha256": s.source_sha256,
+                "page_start": 0,
+                "page_end": s.page_count,
+                "source_page_count": s.page_count,
+            } for s in item.sources])
+            db.upsert_logical_book(
+                book_id, logical_id=item.logical_id, source_kind="virtual",
+                edition=item.identity.edition, language=item.identity.language,
+                publication_type=item.identity.publication_type,
+                plan=item.to_dict(),
+            )
+            book_ids.append(book_id)
+        else:
+            source = item.sources[0]
+            db.upsert_logical_book(
+                source.book_id, logical_id=item.logical_id, source_kind="archive",
+                edition=item.identity.edition, language=item.identity.language,
+                publication_type=item.identity.publication_type,
+                plan=item.to_dict(),
+            )
+            book_ids.append(source.book_id)
+    return book_ids

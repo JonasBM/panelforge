@@ -98,6 +98,7 @@ def test_opf_preserves_exact_tokens_and_cover():
     data = build_opf(
         metadata, source_sha256="a" * 64,
         cover_filename="Book.cover.jpg", cover_media_type="image/jpeg",
+        logical_id="11111111-1111-5111-8111-111111111111",
     )
     root = SafeET.fromstring(data)
     assert root.tag.endswith("package")
@@ -106,6 +107,7 @@ def test_opf_preserves_exact_tokens_and_cover():
     assert "06" in text
     assert "PANELFORGE-CHAPTER" in text
     assert "PANELFORGE-VOLUME" in text
+    assert "PANELFORGE-LOGICAL" in text
     assert "Book.cover.jpg" in text
 
 

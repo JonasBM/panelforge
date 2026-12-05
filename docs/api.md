@@ -51,8 +51,9 @@ FastAPI's generated OpenAPI docs are at `/docs` and `/openapi.json`.
 | PUT | `/api/series/alias` | set/remove a series alias (`library_id`, `alias`, `canonical`) |
 | GET | `/api/books/{id}/audit` | one-click audit ZIP (metadata, previews, KFX; no source CBZ) |
 | GET | `/api/books/{id}/metadata` | merged bibliographic metadata, provenance and sidecar status |
-| GET | `/api/cwa/status` | optional CWA integration status, plugin installation and outbox counts |
-| POST | `/api/cwa/install-plugin` | confirmed write of the PanelForge Calibre plugin ZIPs/registry into the mounted CWA Calibre config |
+| GET | `/api/plan` | read-only volume/chapter plan, suppression and ambiguity preview |
+| POST | `/api/plan/queue` | confirmed queue of selected logical plans; never queues the whole library automatically |
+| GET | `/api/cwa/status` | exchange/adapter readiness and outbox counts |
 | POST | `/api/cwa/submit-completed` | confirmed handoff of already-published outputs without detection |
 | POST | `/api/jobs/{id}/retry` | retry failed/cancelled/interrupted |
 | POST | `/api/jobs/{id}/priority?priority=N` | set queue priority |
@@ -88,11 +89,12 @@ streamed from disk; they are not built in memory.
   counts. A full manual panel editor is a later milestone; the durable
   `overrides.json` format is already supported by the pipeline.
 - **History:** jobs and events.
+- **Plan:** read-only volume/chapter preview with selected-source and conflict
+  details; no automatic whole-library queueing.
 - **Settings:** paths/libraries (read-only), automation enablement, scan
-  interval, per-library policy, metadata providers and optional CWA handoff.
-  CWA plugin installation and submission of existing completed books require
-  explicit confirmation. Enabling full-library automation requires the
-  explicit confirmation checkbox.
+  interval, per-library policy, metadata providers and optional CWA exchange.
+  Submission of existing completed books requires explicit confirmation.
+  Enabling full-library automation requires the explicit confirmation checkbox.
 - **System:** versions, dependencies, exporter/detector availability, counts
   and configured paths.
 

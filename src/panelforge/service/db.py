@@ -199,7 +199,43 @@ CREATE TABLE IF NOT EXISTS cwa_handoff (
 CREATE INDEX IF NOT EXISTS cwa_handoff_status_idx ON cwa_handoff(status, updated_at);
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4)]
+SCHEMA_V5 = """
+CREATE TABLE IF NOT EXISTS logical_books (
+    book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    logical_id TEXT NOT NULL,
+    source_kind TEXT NOT NULL DEFAULT 'archive',
+    edition TEXT NOT NULL DEFAULT '',
+    publication_type TEXT NOT NULL DEFAULT 'manga',
+    language TEXT NOT NULL DEFAULT '',
+    plan_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS logical_books_id_idx ON logical_books(logical_id);
+CREATE INDEX IF NOT EXISTS logical_books_kind_idx ON logical_books(source_kind);
+CREATE TABLE IF NOT EXISTS book_sources (
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    source_book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,
+    source_relative_path TEXT NOT NULL,
+    source_sha256 TEXT NOT NULL,
+    page_start INTEGER NOT NULL DEFAULT 0,
+    page_end INTEGER NOT NULL DEFAULT 0,
+    source_page_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (book_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS book_sources_source_idx ON book_sources(source_book_id);
+CREATE TABLE IF NOT EXISTS source_suppressions (
+    source_book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    logical_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS source_suppressions_logical_idx
+    ON source_suppressions(logical_id);
+"""
+
+MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5)]
 
 
 def utcnow() -> str:
@@ -706,6 +742,125 @@ class Database:
         finally:
             conn.close()
 
+    # ---- logical books and virtual sources ------------------------
+
+    def upsert_logical_book(self, book_id: int, *, logical_id: str,
+                            source_kind: str = "archive", edition: str = "",
+                            publication_type: str = "manga", language: str = "",
+                            plan: dict[str, Any] | None = None) -> None:
+        now = utcnow()
+        payload = json.dumps(plan or {}, ensure_ascii=False, default=str)
+        with self.transaction() as conn:
+            if conn.execute("SELECT 1 FROM books WHERE id=?", (book_id,)).fetchone() is None:
+                raise InputError(f"book {book_id} does not exist")
+            conn.execute(
+                "INSERT INTO logical_books(book_id,logical_id,source_kind,edition,"
+                "publication_type,language,plan_json,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(book_id) DO UPDATE SET "
+                "logical_id=excluded.logical_id,source_kind=excluded.source_kind,"
+                "edition=excluded.edition,publication_type=excluded.publication_type,"
+                "language=excluded.language,plan_json=excluded.plan_json,"
+                "updated_at=excluded.updated_at",
+                (book_id, logical_id, source_kind, edition, publication_type,
+                 language, payload, now, now),
+            )
+
+    def get_logical_book(self, book_id: int) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM logical_books WHERE book_id=?", (book_id,)
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def list_logical_books(self, *, source_kind: str | None = None,
+                           limit: int = 100000) -> list[dict[str, Any]]:
+        conn = self.connect()
+        try:
+            if source_kind:
+                rows = conn.execute(
+                    "SELECT l.*, b.relative_path, b.title, b.series, b.volume, b.chapter, "
+                    "b.job_state, b.output_relpath FROM logical_books l "
+                    "JOIN books b ON b.id=l.book_id WHERE l.source_kind=? "
+                    "ORDER BY b.series, b.volume, b.chapter LIMIT ?",
+                    (source_kind, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT l.*, b.relative_path, b.title, b.series, b.volume, b.chapter, "
+                    "b.job_state, b.output_relpath FROM logical_books l "
+                    "JOIN books b ON b.id=l.book_id "
+                    "ORDER BY b.series, b.volume, b.chapter LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
+    def set_book_sources(self, book_id: int, sources: list[dict[str, Any]]) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM book_sources WHERE book_id=?", (book_id,))
+            for ordinal, source in enumerate(sources):
+                conn.execute(
+                    "INSERT INTO book_sources(book_id,ordinal,source_book_id,"
+                    "source_relative_path,source_sha256,page_start,page_end,"
+                    "source_page_count) VALUES(?,?,?,?,?,?,?,?)",
+                    (book_id, ordinal, source.get("source_book_id"),
+                     str(source.get("source_relative_path") or ""),
+                     str(source.get("source_sha256") or ""),
+                     int(source.get("page_start") or 0),
+                     int(source.get("page_end") or 0),
+                     int(source.get("source_page_count") or 0)),
+                )
+            conn.execute("UPDATE books SET updated_at=? WHERE id=?", (now, book_id))
+
+    def get_book_sources(self, book_id: int) -> list[dict[str, Any]]:
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM book_sources WHERE book_id=? ORDER BY ordinal",
+                (book_id,),
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
+    def set_source_suppressions(self, items: list[dict[str, Any]]) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM source_suppressions")
+            for item in items:
+                conn.execute(
+                    "INSERT OR REPLACE INTO source_suppressions(source_book_id,"
+                    "logical_id,reason,updated_at) VALUES(?,?,?,?)",
+                    (int(item["source_book_id"]), str(item["logical_id"]),
+                     str(item.get("reason") or ""), now),
+                )
+
+    def is_source_suppressed(self, book_id: int) -> bool:
+        conn = self.connect()
+        try:
+            return conn.execute(
+                "SELECT 1 FROM source_suppressions WHERE source_book_id=?", (book_id,)
+            ).fetchone() is not None
+        finally:
+            conn.close()
+
+    def list_source_suppressions(self) -> list[dict[str, Any]]:
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT s.*, b.relative_path, b.series, b.volume, b.chapter "
+                "FROM source_suppressions s JOIN books b ON b.id=s.source_book_id "
+                "ORDER BY b.series, b.volume, b.chapter"
+            ).fetchall()
+            return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
     # ---- CWA handoff ----------------------------------------------
 
     def get_cwa_handoff(self, book_id: int) -> dict[str, Any] | None:
@@ -750,6 +905,7 @@ class Database:
                 "submitted": counts.get("submitted", 0),
                 "confirmed": counts.get("confirmed", 0),
                 "failed": counts.get("failed", 0),
+                "uncertain": counts.get("uncertain", 0),
                 "total": sum(counts.values()),
             }
         finally:
@@ -802,6 +958,15 @@ class Database:
                 "UPDATE cwa_handoff SET status='confirmed', cwa_book_id=?, "
                 "confirmed_at=?, last_error=NULL, updated_at=? WHERE book_id=?",
                 (cwa_book_id, now, now, book_id),
+            )
+
+    def mark_cwa_uncertain(self, book_id: int, error: str) -> None:
+        now = utcnow()
+        with self.transaction() as conn:
+            conn.execute(
+                "UPDATE cwa_handoff SET status='uncertain', last_error=?, updated_at=? "
+                "WHERE book_id=?",
+                (error[:2000], now, book_id),
             )
 
     def mark_cwa_failed(self, book_id: int, error: str) -> None:

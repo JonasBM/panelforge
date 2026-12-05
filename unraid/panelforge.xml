@@ -43,13 +43,13 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
           Description="Source comic/manga library. Mounted read-only; PanelForge never modifies it."
           Type="Path" Display="always" Required="true" Mask="false">/mnt/user/manga</Config>
 
-  <Config Name="KFX output" Target="/output" Default="/mnt/user/panelforge/books" Mode="rw"
-          Description="Finalized, validated KFX books" Type="Path" Display="always"
-          Required="true" Mask="false">/mnt/user/panelforge/books</Config>
+  <Config Name="PanelForge data" Target="/panelforge" Default="/mnt/user/BIBLIOTECA/PanelForge" Mode="rw"
+          Description="Persistent parent containing Books/ and Metadata/. Replaces separate output and metadata mounts."
+          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/BIBLIOTECA/PanelForge</Config>
 
-  <Config Name="Metadata" Target="/metadata" Default="/mnt/user/panelforge/metadata" Mode="rw"
-          Description="Durable panel metadata, manifests, reports, overrides and review previews"
-          Type="Path" Display="always" Required="true" Mask="false">/mnt/user/panelforge/metadata</Config>
+  <Config Name="CWA exchange" Target="/exchange" Default="/mnt/user/BIBLIOTECA/inbox/panelforge" Mode="rw"
+          Description="Restricted shared exchange mapped into CWA as /cwa-book-ingest/panelforge. Used only when the administrator installs the CWA adapter and metadata reader."
+          Type="Path" Display="advanced" Required="false" Mask="false">/mnt/user/BIBLIOTECA/inbox/panelforge</Config>
 
   <Config Name="Work" Target="/work" Default="/mnt/user/appdata/panelforge/work" Mode="rw"
           Description="Disposable job workspaces, downloads and intermediates; cleaned by retention"
@@ -91,18 +91,9 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
   <Config Name="CWA integration" Target="PANELFORGE_CWA_ENABLED" Default="false" Mode=""
           Description="Enable the optional KFX handoff to CWA. Requires the shared path mappings and CWA settings documented in docs/cwa-integration.md. Off by default."
           Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
-  <Config Name="CWA ingest directory" Target="PANELFORGE_CWA_INGEST_DIR" Default="/cwa-book-ingest" Mode=""
-          Description="PanelForge-side path mapped to the CWA /cwa-book-ingest folder."
-          Type="Variable" Display="advanced" Required="false" Mask="false">/cwa-book-ingest</Config>
-  <Config Name="CWA handoff directory" Target="PANELFORGE_CWA_HANDOFF_DIR" Default="/cwa-handoff" Mode=""
-          Description="PanelForge-side path mapped to /config/panelforge-cwa inside CWA (OPF/cover sidecars and receipts)."
-          Type="Variable" Display="advanced" Required="false" Mask="false">/cwa-handoff</Config>
-  <Config Name="CWA Calibre config" Target="PANELFORGE_CWA_CALIBRE_CONFIG_DIR" Default="/cwa-calibre-config" Mode=""
-          Description="PanelForge-side path mapped to CWA /config/.config/calibre for persistent plugin installation."
-          Type="Variable" Display="advanced" Required="false" Mask="false">/cwa-calibre-config</Config>
-  <Config Name="CWA plugin directory" Target="PANELFORGE_CWA_PLUGIN_DIR" Default="/config/.config/calibre/plugins" Mode=""
-          Description="Plugin directory path as seen inside the CWA container. Used in Calibre's plugin registry."
-          Type="Variable" Display="advanced" Required="false" Mask="false">/config/.config/calibre/plugins</Config>
+  <Config Name="CWA exchange directory" Target="PANELFORGE_CWA_EXCHANGE_DIR" Default="/exchange" Mode=""
+          Description="PanelForge-side path mapped to /cwa-book-ingest/panelforge inside CWA. No CWA config, library or database access."
+          Type="Variable" Display="advanced" Required="false" Mask="false">/exchange</Config>
   <Config Name="Allow software Vulkan" Target="PANELFORGE_ALLOW_SOFTWARE_VULKAN" Default="false" Mode=""
           Description="Allow Lavapipe/software Vulkan. Leave false to fall back to CPU unless a hardware GPU is available."
           Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>

@@ -59,10 +59,11 @@ quadrants, and not one cropped page per panel.
   filename volume parsing without author fallback, optional Mangarr/AniList/
   MangaUpdates enrichment with a persistent series cache, actual source-cover
   OPF sidecars and a separate Calibre handoff.
-- Optional persistent CWA handoff: CWA ingest imports the untouched KFX, while
-  a narrowly scoped Calibre metadata-reader plugin consumes the PanelForge
-  OPF/cover by KFX checksum. Idempotent outbox with receipts/retries; disabled
-  by default and never accesses CWA's database or library directly.
+- Optional persistent CWA handoff through a restricted `/exchange` and CWA's
+  `CWA_INGEST_PROCESSOR_CMD`: an administrator-owned adapter delegates to the
+  original CWA processor, validates checksum-addressed metadata, and records
+  durable confirmations. The Calibre metadata-reader plugin is an independent
+  release asset; PanelForge never accesses CWA configuration or databases.
 - Manual panel metadata with an application-owned, versioned schema.
 - Panel geometry: source region, optional expanded zoom viewport and
   page-image crop, with aspect/containment/self-consistency checks. Adaptive
@@ -82,8 +83,9 @@ quadrants, and not one cropped page per panel.
 - Detection reports with per-page timing, panel counts, review/full-page status.
 - Batch conversion with automatic detection or sidecar panel files.
 - One Docker image running the service by default, non-root/PUID/PGID, health
-  check, persistent `/config`, `/output`, `/metadata`, `/work`.
-- Unraid template with WebUI port, source/output/metadata/work mappings and
+  check, persistent `/config`, consolidated `/panelforge` (Books/Metadata),
+  `/work`, and an optional restricted CWA `/exchange` mount.
+- Unraid template with WebUI port, source/PanelForge/work/exchange mappings and
   administrator setup/login (install through the Unraid WebUI; no host Docker commands).
 
 ## Not implemented yet
@@ -103,15 +105,14 @@ docker run -d --name panelforge \
   --cpus=2 --memory=4g -p 8080:8080 \
   -v /srv/panelforge/config:/config \
   -v /srv/manga:/input/manga:ro \
-  -v /srv/panelforge/books:/output \
-  -v /srv/panelforge/metadata:/metadata \
+  -v /srv/panelforge:/panelforge \
   -v /srv/panelforge/work:/work \
   -e PUID=1000 -e PGID=1000 \
   ghcr.io/jonasbm/panelforge:latest
 ```
 
 `latest` follows the latest tested release. Pin a version-specific tag such as
-`v0.1.0-rc.6` for reproducible deployments and rollback. Open `http://host:8080`.
+`v0.1.0-rc.7` for reproducible deployments and rollback. Open `http://host:8080`.
 The first run is discovery-only; set automation in
 Settings. The default installation uses a first-run administrator account and
 Argon2id password login. See
@@ -257,13 +258,15 @@ installation.
 - [docs/multipass-detection.md](docs/multipass-detection.md) — conservative boundary evidence, dialogue coverage, multi-pass benchmark
 - [docs/panel-editor.md](docs/panel-editor.md) — visual editor, overrides, candidates, review policy and Docker/browser tests
 - [docs/release-0.1.0-rc.3.md](docs/release-0.1.0-rc.3.md) — pre-release handover, security, defaults and limitations
+- [docs/release-0.1.0-rc.7.md](docs/release-0.1.0-rc.7.md) — RC7 storage consolidation, planning/virtual volumes, AVIF and CWA exchange adapter (review candidate)
 - [docs/release-0.1.0-rc.6.md](docs/release-0.1.0-rc.6.md) — RC6 persistent CWA integration, Calibre plugins, outbox and metadata provenance fix
 - [docs/release-0.1.0-rc.5.md](docs/release-0.1.0-rc.5.md) — RC5 metadata preservation, OPF/cover exports, migrations and Calibre boundary
 - [docs/release-0.1.0-rc.4.md](docs/release-0.1.0-rc.4.md) — RC4 content completeness, review severity, policies, gallery, progress and audit archive
 - [docs/metadata.md](docs/metadata.md) — ComicInfo preservation, filename grammar, providers, matching and cache
 - [docs/metadata-export.md](docs/metadata-export.md) — OPF/cover sidecars, manifest and audit
 - [docs/calibre-cwa.md](docs/calibre-cwa.md) — Calibre CLI handoff and CWA boundary
-- [docs/cwa-integration.md](docs/cwa-integration.md) — persistent CWA ingest handoff, Calibre metadata plugin, outbox retries and optional EPUB investigation
+- [docs/organization.md](docs/organization.md) — logical identity, volume-first planning, virtual volumes, source suppression and AVIF
+- [docs/cwa-integration.md](docs/cwa-integration.md) — exchange handoff, CWA adapter, independent metadata-reader plugin, outbox and acceptance evidence
 - [docs/metadata-pilot.md](docs/metadata-pilot.md) — Fullmetal Alchemist Vol. 06 local pilot
 - [docs/install.md](docs/install.md) — public beta installation, Unraid/CA, Docker and upgrade guidance
 - [docs/auth.md](docs/auth.md) — first-run setup, Argon2id login, sessions, CSRF and password reset

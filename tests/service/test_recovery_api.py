@@ -186,7 +186,7 @@ def test_backup_and_reopen(env, tmp_path):
     destination = tmp_path / "backup.db"
     env.db.backup(destination)
     conn = Database(destination)
-    assert conn.migrate() == 4
+    assert conn.migrate() == 5
     assert conn.overview_counts()["books"] == 1
 
 

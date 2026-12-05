@@ -17,10 +17,11 @@ services:
       TZ: America/Sao_Paulo
     volumes:
       - ./data/config:/config
-      - ./data/metadata:/metadata
-      - ./data/output:/output
+      - ./data/panelforge:/panelforge
       - ./data/work:/work
       - ./data/library:/input/manga:ro
+      # Optional CWA exchange; map into CWA as /cwa-book-ingest/panelforge.
+      - ./data/exchange:/exchange
     # Optional NCNN Vulkan only:
     # devices:
     #   - /dev/dri/renderD128:/dev/dri/renderD128

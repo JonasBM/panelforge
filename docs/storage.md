@@ -9,14 +9,18 @@ never takes ownership of the source comic library.
 |---|---|---|---|
 | `/config` | settings, SQLite DB, logs, backups | RW | `/mnt/user/appdata/panelforge` |
 | `/input/manga` | manga source library | RO | `/mnt/user/manga` |
-| `/output` | finalized KFX | RW | `/mnt/user/panelforge/books` |
-| `/metadata` | durable panel metadata and review previews | RW | `/mnt/user/panelforge/metadata` |
+| `/panelforge` | parent of `Books/` and `Metadata/` | RW | `/mnt/user/BIBLIOTECA/PanelForge` |
+| `/exchange` | optional restricted CWA exchange | RW | `/mnt/user/BIBLIOTECA/inbox/panelforge` |
 | `/work` | disposable jobs, zips, intermediates | RW | `/mnt/user/appdata/panelforge/work` |
 
 All paths come from `ServiceSettings` and can be overridden by
-`PANELFORGE_CONFIG`, `PANELFORGE_OUTPUT`, `PANELFORGE_METADATA` and
-`PANELFORGE_WORK`. Host paths belong only in this documentation and the Unraid
-template.
+`PANELFORGE_CONFIG`, `PANELFORGE_OUTPUT` (default `/panelforge/Books`),
+`PANELFORGE_METADATA` (default `/panelforge/Metadata`) and `PANELFORGE_WORK`.
+`/exchange` is selected by `PANELFORGE_CWA_EXCHANGE_DIR`. Existing RC6
+installations that still expose `/output` and `/metadata` continue to use those
+paths until the administrator remaps the volumes; the loader switches to the
+consolidated paths only when the legacy paths are absent and the new parent
+exists.
 
 Optional model artifacts are inside the image at `/models` (read-only); they
 are not part of the writable storage contract. Benchmark output defaults to
@@ -45,12 +49,12 @@ settings backups live in `backups/` when created with the CLI.
 
 Do not put books, extracted pages or preview collections under `/config`.
 
-## 3. `/output`
+## 3. `/panelforge/Books`
 
 Output mirrors the source hierarchy. With one library:
 
 ```text
-/output/
+/panelforge/Books/
 └── Hunter x Hunter/
     └── Hunter x Hunter - Ch. 0391.kfx
 ```
@@ -58,7 +62,7 @@ Output mirrors the source hierarchy. With one library:
 With multiple libraries, the library id is prepended to avoid collisions:
 
 ```text
-/output/
+/panelforge/Books/
 ├── manga/Series/Ch. 001.kfx
 └── comics/Same Name.kfx
 ```
@@ -70,13 +74,13 @@ source disappears or a later reprocessing fails.
 Publication is atomic per file: the KFX is copied to a unique temporary file on
 the destination filesystem, flushed, checksum-verified and renamed.
 
-## 4. `/metadata`
+## 4. `/panelforge/Metadata`
 
 One directory per processed source. The library id is always present to prevent
 cross-library collisions:
 
 ```text
-/metadata/
+/panelforge/Metadata/
 └── manga/
     └── Hunter x Hunter/
         └── Hunter x Hunter - Ch. 0391/
@@ -137,27 +141,32 @@ applied blindly; the page is re-detected and the book is flagged outdated.
 ## 4b. Metadata cache and output sidecars
 
 `/config/metadata-cache.db` stores series-level provider responses; it is
-persistent and disposable. `/metadata/<library>/<book>/` contains
+persistent and disposable. `/panelforge/Metadata/<library>/<book>/` contains
 `metadata.json`, exact `ComicInfo.xml` when present, `sidecars/` OPF/cover
-audit copies. Successful `/output/<library>/<book>.kfx` files are accompanied
+audit copies. Successful `/panelforge/Books/<library>/<book>.kfx` files are accompanied
 by `.opf` and `.cover.<ext>` files.
 
-## 4c. Optional CWA handoff
+## 4c. Optional CWA exchange
 
-When enabled, PanelForge adds no new required persistent volume but expects
-three operator-selected mounts:
+The only additional PanelForge mount is:
 
 ```text
-/cwa-book-ingest/       # CWA ingest folder, RW
-/cwa-handoff/           # shared sidecars/<sha>.opf|cover + receipts/, RW
-/cwa-calibre-config/    # mounted CWA /config/.config/calibre, RW
+/exchange/   # maps to <CWA ingest host>/panelforge
 ```
 
-`/cwa-handoff` is normally the CWA appdata subdirectory
-`panelforge-cwa`, which CWA sees as `/config/panelforge-cwa`. The CWA plugin
-reads sidecars from there. PanelForge writes no CWA database files and does not
-write into the Calibre library. These paths are optional and unused when the
-integration is disabled.
+PanelForge writes `.panelforge/` requests, sidecars, confirmations and errors
+below it, plus incoming KFX files. CWA sees the same host tree as
+`/cwa-book-ingest/panelforge`. The administrator installs the adapter and
+metadata-reader plugin on the CWA side; PanelForge does not access CWA
+configuration, the library or its databases. The mount is optional and unused
+when `PANELFORGE_CWA_ENABLED=false`.
+
+PanelForge always copies the KFX to a temporary file in the exchange, verifies
+the source SHA-256, then atomically renames it. No hardlink couples the exchange
+to the published output. CWA copies the exchange file into its own staging area
+and removes it after import; the published output remains untouched. The
+adapter confirms the final KFX SHA-256. Metadata and cover sidecars are small
+and remain in the exchange for audit.
 
 ## 5. `/work`
 

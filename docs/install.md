@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.6`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.7`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -16,8 +16,8 @@ WebUI (Docker → Add Container → template URL) or use the Docker command belo
 3. Map:
    - `/config` → persistent appdata
    - `/input/manga` → your source library (read-only)
-   - `/output` → persistent KFX destination
-   - `/metadata` → persistent panel/preview/override data
+   - `/panelforge` → persistent parent containing `Books/` and `Metadata/`
+   - `/exchange` → optional restricted CWA exchange (only when CWA handoff is enabled)
    - `/work` → persistent or cache-backed scratch space
 4. Keep PUID=99, PGID=100 unless your share permissions require otherwise.
 5. Do not enable privileged mode. Vulkan is optional and off by default; map
@@ -41,8 +41,7 @@ docker run -d --name panelforge \
   -e PANELFORGE_REVIEW_POLICY=require \
   -v /path/to/config:/config \
   -v /path/to/library:/input/manga:ro \
-  -v /path/to/output:/output \
-  -v /path/to/metadata:/metadata \
+  -v /path/to/panelforge:/panelforge \
   -v /path/to/work:/work \
   ghcr.io/jonasbm/panelforge:latest
 ```
@@ -97,11 +96,11 @@ localhost. Do not expose the container directly to the public internet.
   `settings.json` or returned by the API. On Unraid use the masked container
   variable so it survives recreation; never put credentials in the URL. See
   [metadata.md](metadata.md) and [calibre-cwa.md](calibre-cwa.md).
-- Optional CWA KFX handoff is disabled by default. It uses CWA's normal ingest
-  service plus PanelForge Calibre plugins; PanelForge never writes the CWA
-  library or database. Configure the CWA settings and path mappings in
-  [cwa-integration.md](cwa-integration.md). The integration requires `KFX` in
-  CWA's Auto-Convert ignored formats and duplicate handling `ignore`.
+- Optional CWA KFX handoff is disabled by default. It uses a restricted
+  `/exchange` mount and CWA's `CWA_INGEST_PROCESSOR_CMD` adapter; the Calibre
+  metadata-reader plugin is an independent asset installed by the CWA
+  administrator. PanelForge never accesses CWA configuration or databases.
+  See [cwa-integration.md](cwa-integration.md).
 - Open **Review → Edit panels**, inspect the flagged pages, and approve the page
   or whole book. Then **Save & re-export**; cached panels and manual corrections
   are reused without rerunning detection.
@@ -127,7 +126,7 @@ Logs must not contain passwords, hashes, session secrets or legacy tokens.
 
 - `ghcr.io/jonasbm/panelforge:latest` follows the latest tested release intended
   for normal use. Development commits never advance it.
-- Version-specific tags (for example `v0.1.0-rc.6`) are immutable deployment
+- Version-specific tags (for example `v0.1.0-rc.7`) are immutable deployment
   pins for reproducible installs and rollback.
 - Commit tags (`sha-...`) are also published for traceability.
 - Pin a version-specific tag in production; use `latest` only when you intend
@@ -139,12 +138,12 @@ Logs must not contain passwords, hashes, session secrets or legacy tokens.
 ## Upgrade, rollback, backup
 
 - Upgrade by pinning a new image tag and recreating the container; keep
-  `/config`, `/output`, `/metadata` and `/work` mounted.
+  `/config`, `/panelforge` and `/work` mounted.
 - Existing outputs with an older exporter are shown as **re-export required**.
   A normal convert re-exports them from cached panels; no detection is rerun.
 - Roll back by pinning the previous image tag. Restore a matching `/config`
   backup if the database schema changed.
-- Back up `/config`, `/metadata` and `/output`; the source library is read-only.
+- Back up `/config` and `/panelforge`; the source library is read-only.
   `panelforge backup <path> --config-dir /config` backs up SQLite state.
 
 ## Password reset

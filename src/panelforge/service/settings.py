@@ -62,83 +62,62 @@ class LibraryConfig:
 
 @dataclass
 class CwaConfig:
-    """Optional PanelForge -> Calibre-Web-Automated handoff."""
+    """Optional PanelForge -> Calibre-Web-Automated exchange."""
 
     enabled: bool = field(
         default_factory=lambda: os.environ.get("PANELFORGE_CWA_ENABLED", "").lower()
         in {"1", "true", "yes", "on"}
     )
-    ingest_dir: Path = field(
-        default_factory=lambda: Path(_env("PANELFORGE_CWA_INGEST_DIR", "/cwa-book-ingest"))
-    )
-    handoff_dir: Path = field(
-        default_factory=lambda: Path(_env("PANELFORGE_CWA_HANDOFF_DIR", "/cwa-handoff"))
-    )
-    calibre_config_dir: Path = field(
-        default_factory=lambda: Path(
-            _env("PANELFORGE_CWA_CALIBRE_CONFIG_DIR", "/cwa-calibre-config")
-        )
-    )
-    plugin_dir_in_cwa: str = field(
-        default_factory=lambda: _env(
-            "PANELFORGE_CWA_PLUGIN_DIR", "/config/.config/calibre/plugins"
-        )
+    exchange_dir: Path = field(
+        default_factory=lambda: Path(_env("PANELFORGE_CWA_EXCHANGE_DIR", "/exchange"))
     )
     retry_minutes: int = 15
     max_attempts: int = 4
+    readiness_max_age_hours: int = 24
 
     def validate(self) -> None:
         if self.retry_minutes < 1 or self.retry_minutes > 24 * 60:
             raise InputError("CWA retry interval must be between 1 and 1440 minutes")
         if self.max_attempts < 1 or self.max_attempts > 50:
             raise InputError("CWA max attempts must be between 1 and 50")
-        if not str(self.plugin_dir_in_cwa).startswith("/"):
-            raise InputError("CWA plugin directory must be an absolute container path")
-        if self.enabled:
-            for label, path in (
-                ("ingest", self.ingest_dir),
-                ("handoff", self.handoff_dir),
-                ("Calibre config", self.calibre_config_dir),
-            ):
-                if not str(path).startswith("/"):
-                    raise InputError(f"CWA {label} directory must be an absolute container path")
+        if self.readiness_max_age_hours < 1 or self.readiness_max_age_hours > 24 * 30:
+            raise InputError("CWA readiness max age must be between 1 and 720 hours")
+        if self.enabled and not str(self.exchange_dir).startswith("/"):
+            raise InputError("CWA exchange directory must be an absolute container path")
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
-            "ingest_dir": str(self.ingest_dir),
-            "handoff_dir": str(self.handoff_dir),
-            "calibre_config_dir": str(self.calibre_config_dir),
-            "plugin_dir_in_cwa": self.plugin_dir_in_cwa,
+            "exchange_dir": str(self.exchange_dir),
             "retry_minutes": self.retry_minutes,
             "max_attempts": self.max_attempts,
+            "readiness_max_age_hours": self.readiness_max_age_hours,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> CwaConfig:
         data = data or {}
+        # RC6 had a CWA config/plugin installer and separate handoff mapping.
+        # Those settings are intentionally not carried forward: the new adapter
+        # is administrator-owned and the only shared mount is /exchange.
+        legacy = "handoff_dir" in data or "calibre_config_dir" in data or "plugin_dir_in_cwa" in data
         return cls(
-            enabled=bool(data.get("enabled", False)),
-            ingest_dir=Path(data.get("ingest_dir") or _env("PANELFORGE_CWA_INGEST_DIR", "/cwa-book-ingest")),
-            handoff_dir=Path(data.get("handoff_dir") or _env("PANELFORGE_CWA_HANDOFF_DIR", "/cwa-handoff")),
-            calibre_config_dir=Path(
-                data.get("calibre_config_dir")
-                or _env("PANELFORGE_CWA_CALIBRE_CONFIG_DIR", "/cwa-calibre-config")
-            ),
-            plugin_dir_in_cwa=str(
-                data.get("plugin_dir_in_cwa")
-                or _env("PANELFORGE_CWA_PLUGIN_DIR", "/config/.config/calibre/plugins")
+            enabled=False if legacy else bool(data.get("enabled", False)),
+            exchange_dir=Path(
+                data.get("exchange_dir")
+                or _env("PANELFORGE_CWA_EXCHANGE_DIR", "/exchange")
             ),
             retry_minutes=int(data.get("retry_minutes", 15)),
             max_attempts=int(data.get("max_attempts", 4)),
+            readiness_max_age_hours=int(data.get("readiness_max_age_hours", 24)),
         )
 
 
 @dataclass
 class ServiceSettings:
     config_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_CONFIG", "/config")))
-    output_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_OUTPUT", "/output")))
-    metadata_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_METADATA", "/metadata")))
+    output_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_OUTPUT", "/panelforge/Books")))
+    metadata_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_METADATA", "/panelforge/Metadata")))
     work_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_WORK", "/work")))
     model_dir: Path = field(default_factory=lambda: Path(_env("PANELFORGE_MODEL_DIR", "/models")))
     detector: str = field(default_factory=lambda: _env("PANELFORGE_DETECTOR", "multipass"))
@@ -292,8 +271,8 @@ class ServiceSettings:
             libraries = [_default_library()]
         settings = cls(
             config_dir=Path(data.get("config_dir", _env("PANELFORGE_CONFIG", "/config"))),
-            output_dir=Path(data.get("output_dir", _env("PANELFORGE_OUTPUT", "/output"))),
-            metadata_dir=Path(data.get("metadata_dir", _env("PANELFORGE_METADATA", "/metadata"))),
+            output_dir=Path(data.get("output_dir", _env("PANELFORGE_OUTPUT", "/panelforge/Books"))),
+            metadata_dir=Path(data.get("metadata_dir", _env("PANELFORGE_METADATA", "/panelforge/Metadata"))),
             work_dir=Path(data.get("work_dir", _env("PANELFORGE_WORK", "/work"))),
             model_dir=Path(data.get("model_dir", _env("PANELFORGE_MODEL_DIR", "/models"))),
             detector=str(data.get("detector", _env("PANELFORGE_DETECTOR", "multipass"))),
@@ -353,13 +332,21 @@ class ServiceSettings:
                     setattr(settings, attr, Path(os.environ[env]))
             if os.environ.get("PANELFORGE_CWA_ENABLED"):
                 settings.cwa.enabled = os.environ["PANELFORGE_CWA_ENABLED"].lower() in {"1", "true", "yes", "on"}
-            for attr, env in (("ingest_dir", "PANELFORGE_CWA_INGEST_DIR"),
-                              ("handoff_dir", "PANELFORGE_CWA_HANDOFF_DIR"),
-                              ("calibre_config_dir", "PANELFORGE_CWA_CALIBRE_CONFIG_DIR")):
-                if os.environ.get(env):
-                    setattr(settings.cwa, attr, Path(os.environ[env]))
-            if os.environ.get("PANELFORGE_CWA_PLUGIN_DIR"):
-                settings.cwa.plugin_dir_in_cwa = os.environ["PANELFORGE_CWA_PLUGIN_DIR"]
+            if os.environ.get("PANELFORGE_CWA_EXCHANGE_DIR"):
+                settings.cwa.exchange_dir = Path(os.environ["PANELFORGE_CWA_EXCHANGE_DIR"])
+
+            # RC6 installations used separate /output and /metadata mounts.
+            # When those container paths are no longer mounted but the new
+            # consolidated parent exists, switch the persisted paths without
+            # moving any files. If the old paths still exist, keep them.
+            if (str(settings.output_dir) == "/output"
+                    and not Path("/output").exists()
+                    and Path("/panelforge/Books").is_dir()):
+                settings.output_dir = Path("/panelforge/Books")
+            if (str(settings.metadata_dir) == "/metadata"
+                    and not Path("/metadata").exists()
+                    and Path("/panelforge/Metadata").is_dir()):
+                settings.metadata_dir = Path("/panelforge/Metadata")
             settings.validate()
             return settings
         settings = cls(config_dir=config_dir, libraries=[_default_library()])

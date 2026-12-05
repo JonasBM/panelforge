@@ -21,7 +21,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Current suite: **180 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
+Current suite: **190 tests passed** (core, refinement, hybrid, exporter and persistent-service tests). It covers:
 
 - coordinate normalisation, window/image inversion, aspect checks;
 - optional viewport expansion, containment validation and JSON round trip;
@@ -88,14 +88,15 @@ Current suite: **180 tests passed** (core, refinement, hybrid, exporter and pers
 Tests that build a KFX are marked `slow` (normally sub-second to a couple of
 seconds each on this host).
 
-CWA handoff tests cover the persistent outbox, plugin registry installation,
-sidecar/ingest writes, worker submission, API status/confirmation and receipt
-reconciliation. The real integration was exercised against the upstream CWA
-`v4.0.8` image with Calibre 9.1.0: the metadata reader applied title/author/
-series/index/identifiers, the source cover and KFX bytes matched exactly, a
-repeated publication produced one record, and ordinary KFX kept Calibre
-filename metadata. See [cwa-integration.md](cwa-integration.md). The manual
-`calibredb` fallback remains a separate operator path.
+Architecture tests cover logical identity, volume-first planning, overlap
+suppression, virtual-volume assembly, cached chapter detection reuse, AVIF
+decode/detect/export and the CWA exchange outbox. The CWA adapter was exercised
+against the official CWA `v4.0.8` image and Calibre 9.1.0 in isolated
+containers: live inotify, nested startup sweep and polling fallback; exact KFX
+and cover checksums; duplicate, lost-confirmation, changed-revision, missing
+plugin and unrelated title/author cases; ordinary EPUB delegation; and OPDS
+byte-identical download. OPDS identifier search was not available; the adapter
+uses read-only `calibredb list`. See [cwa-integration.md](cwa-integration.md).
 
 Lint:
 

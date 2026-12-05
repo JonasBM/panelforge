@@ -8,8 +8,7 @@ docker run -d --name panelforge \
   -p 8080:8080 \
   -v /srv/panelforge/config:/config \
   -v /srv/manga:/input/manga:ro \
-  -v /srv/panelforge/books:/output \
-  -v /srv/panelforge/metadata:/metadata \
+  -v /srv/panelforge:/panelforge \
   -v /srv/panelforge/work:/work \
   -e PUID=1000 -e PGID=1000 \
   -e TZ=America/Sao_Paulo \
@@ -25,7 +24,7 @@ an automation policy. Default is discovery only.
 
 ## 2. Configuration
 
-- `ServiceSettings` defaults: `/config`, `/output`, `/metadata`, `/work`,
+- `ServiceSettings` defaults: `/config`, `/panelforge/Books`, `/panelforge/Metadata`, `/work`,
   library `/input/manga` (default direction `rtl`).
 - Environment overrides: `PANELFORGE_CONFIG`, `PANELFORGE_OUTPUT`,
   `PANELFORGE_METADATA`, `PANELFORGE_WORK`, `PANELFORGE_PORT`,
@@ -38,9 +37,9 @@ an automation policy. Default is discovery only.
   `PANELFORGE_FRAMING` (`adaptive` default, `legacy`),
   `PANELFORGE_METADATA_ENRICH` (off by default),
   `PANELFORGE_MANGARR_URL`, `PANELFORGE_MANGARR_API_KEY` (environment-only).
-  `PANELFORGE_CWA_ENABLED`, `PANELFORGE_CWA_INGEST_DIR`,
-  `PANELFORGE_CWA_HANDOFF_DIR`, `PANELFORGE_CWA_CALIBRE_CONFIG_DIR`,
-  `PANELFORGE_CWA_PLUGIN_DIR` (integration off by default).
+  `PANELFORGE_CWA_ENABLED`, `PANELFORGE_CWA_EXCHANGE_DIR` (integration off by
+  default). RC6 CWA installer variables are ignored and disable the old
+  configuration path on load.
 - Persistent settings: `/config/settings.json` (0600). It contains libraries,
   automation, scan interval, retention, session duration and profile. Legacy
   `PANELFORGE_AUTH_TOKEN` remains environment-only and is never persisted.
@@ -170,7 +169,7 @@ CPU affinity.
 ## 8. Upgrades and data compatibility
 
 - Pull a versioned image tag and recreate the container through the Unraid
-  WebUI; keep `/config`, `/output` and `/metadata` mounted.
+  WebUI; keep `/config` and `/panelforge` mounted.
 - Migrations run on startup and are additive.
 - Unchanged completed books are not mass-requeued; the scanner compares
   size/mtime/checksum.
@@ -203,18 +202,18 @@ CPU affinity.
   sidecar next to it; manifest v2 records both hashes.
 - External provider lookups are lazy, rate-limited and cached in
   `/config/metadata-cache.db`. Failures are warnings, not conversion failures.
-- Optional CWA KFX handoff is implemented through CWA's own ingest service plus
-  a Calibre metadata-reader plugin. It is disabled by default and requires
-  PanelForge path mappings, a calibrated CWA WebUI setting (`KFX` ignored by
-  auto-convert, duplicate handling `ignore`) and an explicit **Install /
-  repair CWA plugin** action. See [cwa-integration.md](cwa-integration.md).
-- PanelForge writes only sidecars and an atomic KFX copy to CWA ingest; CWA
-  performs the import. It does not access CWA's database or run an external
-  `calibredb` writer. A manual public-CLI fallback remains documented in
-  [calibre-cwa.md](calibre-cwa.md) for isolated troubleshooting only.
-- CWA ingest without the plugin would lose series/index/identifiers/cover and
-  must not be used as the metadata-preserving path. Direct external
-  `calibredb` writes to a live CWA library remain unsafe.
+- Optional CWA KFX handoff uses only `/exchange`. The administrator installs
+  the independent metadata-reader plugin and `CWA_INGEST_PROCESSOR_CMD` adapter
+  on the CWA side. PanelForge writes requests/sidecars and reads durable
+  confirmations; CWA's original processor remains the only library writer. See
+  [cwa-integration.md](cwa-integration.md).
+- The adapter and metadata reader are versioned release assets. PanelForge
+  performs no plugin installation and does not access CWA configuration or
+  databases. CWA must ignore KFX in Auto-Convert; duplicate handling remains
+  `new_record` and the adapter rejects identity collisions.
+- A manual public-CLI fallback remains documented in
+  [calibre-cwa.md](calibre-cwa.md) for isolated troubleshooting only. Direct
+  external `calibredb` writes to a live CWA library are not used.
 - On Unraid, set `PANELFORGE_MANGARR_API_KEY` as a masked container variable;
   it survives recreation and is never stored by PanelForge. `mangarr_url` in
   Settings must not contain credentials.
@@ -270,8 +269,8 @@ See [panel-editor.md](panel-editor.md).
   optional for explicitly configured installations; it is not stored in
   `settings.json`.
 - Public `/health` and `/api/version` only.
-- Downloads and previews resolve database-recorded paths under `/output` and
-  `/metadata`; no client path is accepted.
+- Downloads and previews resolve database-recorded paths under `/panelforge/Books`
+  and `/panelforge/Metadata`; no client path is accepted.
 - ZIP downloads are written to `/work` and streamed.
 - No Docker socket, no privileged mode, no added capabilities. Optional model Vulkan uses a mapped `/dev/dri` render node, never privileged or ROCm.
 - The source library is mounted read-only and never modified.

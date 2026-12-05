@@ -33,7 +33,7 @@ def _sha256(path: Path) -> str:
 
 
 def _root() -> Path:
-    return Path(os.environ.get("PANELFORGE_CWA_DIR", "/config/panelforge-cwa"))
+    return Path(os.environ.get("PANELFORGE_EXCHANGE_DIR", "/cwa-book-ingest/panelforge"))
 
 
 def _empty() -> Metadata:
@@ -79,7 +79,7 @@ class PanelForgeMetadataReader(MetadataReaderPlugin):
                 return _empty()
             digest = _sha256(kfx)
             root = _root()
-            sidecar = root / "sidecars" / f"{digest}.json"
+            sidecar = root / ".panelforge" / "sidecars" / f"{digest}.json"
             if not sidecar.is_file():
                 return _empty()
             data = json.loads(sidecar.read_text(encoding="utf-8"))

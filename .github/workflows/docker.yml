@@ -39,6 +39,15 @@ jobs:
           pip install Pillow==13.0.0
           python scripts/make_poc_fixtures.py
 
+      - name: Build independent CWA integration assets
+        run: python scripts/build_cwa_assets.py
+
+      - name: Upload CWA integration assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: panelforge-cwa-assets
+          path: dist/cwa-assets/
+
       - name: Report environment
         run: docker run --rm panelforge:ci doctor --json
 
@@ -69,12 +78,12 @@ jobs:
         run: |
           set -e
           trap 'docker rm -f pf-service >/dev/null 2>&1 || true' EXIT
-          mkdir -p /tmp/pf-service/{config,output,metadata,work,input/manga}
+          mkdir -p /tmp/pf-service/{config,panelforge,work,input/manga}
           cp artifacts/poc/PoC-Manga.cbz "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
           touch -d '2 days ago' "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
           chmod -R 777 /tmp/pf-service
           TOKEN=$(python -c 'import secrets; print(secrets.token_hex(16))')
-          docker run -d --name pf-service --cpus=2 --memory=4g             -p 127.0.0.1:18080:8080             -v /tmp/pf-service/config:/config             -v /tmp/pf-service/input:/input:ro             -v /tmp/pf-service/output:/output             -v /tmp/pf-service/metadata:/metadata             -v /tmp/pf-service/work:/work             --user 1000:1000             -e PANELFORGE_AUTH_TOKEN="$TOKEN"             -e PANELFORGE_REVIEW_POLICY=warn             panelforge:ci
+          docker run -d --name pf-service --cpus=2 --memory=4g             -p 127.0.0.1:18080:8080             -v /tmp/pf-service/config:/config             -v /tmp/pf-service/input:/input:ro             -v /tmp/pf-service/panelforge:/panelforge             -v /tmp/pf-service/work:/work             --user 1000:1000             -e PANELFORGE_AUTH_TOKEN="$TOKEN"             -e PANELFORGE_REVIEW_POLICY=warn             panelforge:ci
           for i in $(seq 1 40); do
             if curl -sf http://127.0.0.1:18080/health >/tmp/pf-health.json; then break; fi
             sleep 1
@@ -91,8 +100,8 @@ jobs:
             sleep 1
           done
           test "$STATE" = "completed" -o "$STATE" = "completed_with_warnings"
-          test -s "/tmp/pf-service/output/Test - Ch. 001.kfx"
-          test -s "/tmp/pf-service/metadata/manga/Test - Ch. 001/manifest.json"
+          test -s "/tmp/pf-service/panelforge/Books/Test - Ch. 001.kfx"
+          test -s "/tmp/pf-service/panelforge/Metadata/manga/Test - Ch. 001/manifest.json"
           docker logs pf-service >/tmp/pf-service.log 2>&1 || true
           docker rm -f pf-service >/dev/null 2>&1 || true
 

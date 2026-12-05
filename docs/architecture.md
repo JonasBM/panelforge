@@ -51,8 +51,10 @@ are deliberately absent; the interfaces leave room for them.
 | `panelforge.detection.review` | Blocking/advisory/none review severity; zero-panel full-page classification; post-framing content-completeness reconciliation. |
 | `panelforge.metadata` | ComicInfo preservation, filename parsing, precedence, Mangarr/AniList/MangaUpdates clients, cache and OPF generation. |
 | `panelforge.service.publication` | Atomic KFX plus OPF/cover/metadata sidecar promotion and reconciliation. |
-| `panelforge.service.cwa` | Optional CWA ingest handoff, sidecar store, Calibre plugin installation and persistent outbox receipts/retries. |
-| `panelforge.cwa_plugin` | Calibre metadata-reader and receipt plugin assets packaged into the PanelForge image. |
+| `panelforge.organization` | Logical identity, Mangarr/volume planning, virtual-volume preparation and source suppression. |
+| `panelforge.service.cwa` | Optional `/exchange` request/confirmation outbox; no CWA library/config/database access. |
+| `panelforge.cwa_plugin` | Independent Calibre metadata-reader plugin asset source; installed by the CWA administrator. |
+| `cwa_assets/` | Administrator-owned CWA_INGEST_PROCESSOR_CMD adapter and release asset inputs. |
 | `panelforge.service.editor` | Per-page candidate store, editor payload, validated overrides, approval and page-image access. |
 | `panelforge.benchmark` | ONNX/NCNN CPU/Vulkan benchmark and parity report. |
 | `panelforge.detection.ordering` | RTL recursive X-Y-cut order; LTR row order. |
@@ -216,9 +218,10 @@ FastAPI/ASGI (main process)
 |---|---|---|
 | `/config` | settings, SQLite DB, logs, backups | RW |
 | `/input/manga` | source library (additional libraries possible) | RO |
-| `/output` | finalized KFX | RW |
-| `/metadata` | durable panels/manifests/review previews | RW |
+| `/panelforge/Books` | finalized KFX | RW |
+| `/panelforge/Metadata` | durable panels/manifests/review previews | RW |
 | `/work` | disposable jobs and downloads | RW |
+| `/exchange` | optional restricted CWA exchange | RW |
 
 Paths come from `ServiceSettings`; see [storage.md](storage.md). No host path
 is hardcoded in processing logic; the Unraid template supplies defaults.

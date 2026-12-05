@@ -60,3 +60,19 @@ def test_exif_rotation_is_applied():
     assert page.exif_transposed is True
     assert (page.width, page.height) == (600, 400)
     assert page.width > page.height
+
+
+def test_avif_page_decodes_and_normalizes_to_jpeg(tmp_path):
+    import io
+
+    from PIL import Image
+
+    from panelforge.imaging import page_from_bytes
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 96), (40, 80, 120)).save(buffer, "AVIF")
+    page = page_from_bytes("page.avif", buffer.getvalue())
+    assert page.width == 64 and page.height == 96
+    assert page.original_format == "AVIF"
+    assert page.encoded_format == "JPEG"
+    assert page.reencoded is True

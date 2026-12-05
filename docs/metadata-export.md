@@ -7,9 +7,9 @@ Date: 2026-12-04. Local implementation only.
 Every successfully published KFX is accompanied by:
 
 ```text
-/output/<library>/<book>.kfx
-/output/<library>/<book>.opf
-/output/<library>/<book>.cover.jpg|png|gif
+/panelforge/Books/<library>/<book>.kfx
+/panelforge/Books/<library>/<book>.opf
+/panelforge/Books/<library>/<book>.cover.jpg|png|gif
 ```
 
 The cover is the actual selected archive page (ComicInfo FrontCover,

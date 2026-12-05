@@ -26,6 +26,7 @@ def build_opf(
     source_sha256: str = "",
     cover_filename: str = "",
     cover_media_type: str = "",
+    logical_id: str = "",
 ) -> bytes:
     """Build a deterministic OPF package. The KFX is attached separately."""
     ET.register_namespace("", _OPF_NS)
@@ -37,6 +38,11 @@ def build_opf(
     )
     md = ET.SubElement(package, f"{{{_OPF_NS}}}metadata")
     book_uuid = _stable_uuid(metadata, source_sha256)
+    if logical_id:
+        ET.SubElement(
+            md, f"{{{_DC_NS}}}identifier",
+            {f"{{{_OPF_NS}}}scheme": "PANELFORGE-LOGICAL"},
+        ).text = _clean(logical_id)
     ET.SubElement(
         md, f"{{{_DC_NS}}}identifier",
         {"id": "panelforge-id", f"{{{_OPF_NS}}}scheme": "PANELFORGE"},

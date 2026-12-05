@@ -19,7 +19,7 @@ def _env_path(name: str, default: str) -> Path:
 class Settings:
     config_dir: Path = field(default_factory=lambda: _env_path("PANELFORGE_CONFIG", "/config"))
     input_dir: Path = field(default_factory=lambda: _env_path("PANELFORGE_INPUT", "/input"))
-    output_dir: Path = field(default_factory=lambda: _env_path("PANELFORGE_OUTPUT", "/output"))
+    output_dir: Path = field(default_factory=lambda: _env_path("PANELFORGE_OUTPUT", "/panelforge/Books"))
     cache_dir: Path = field(default_factory=lambda: _env_path("PANELFORGE_CACHE", "/cache"))
     tmp_dir: Path = field(default_factory=lambda: _env_path("PANELFORGE_TMP", "/tmp"))
     jobs: int = field(default_factory=lambda: int(os.environ.get("PANELFORGE_JOBS", "1")))

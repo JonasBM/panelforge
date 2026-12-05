@@ -88,9 +88,11 @@ def _excluded(path: Path, roots: list[Path]) -> bool:
     return False
 
 
-def _should_enqueue(settings: ServiceSettings, library: LibraryConfig,
+def _should_enqueue(settings: ServiceSettings, db: Database, library: LibraryConfig,
                     book: dict[str, Any], *, created: bool, changed: bool) -> bool:
     if not settings.automation_enabled:
+        return False
+    if db.is_source_suppressed(int(book["id"])):
         return False
     policy = library.automation
     if policy == "manual":
@@ -114,7 +116,7 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
         settings.validate()
         db.sync_libraries(settings.libraries)
         excluded = [settings.output_dir, settings.metadata_dir, settings.work_dir,
-                    settings.config_dir]
+                    settings.config_dir, settings.cwa.exchange_dir]
         for library in settings.libraries:
             if not library.enabled:
                 continue
@@ -157,7 +159,7 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                                         existing["id"], rel, False
                                     )
                                 if enqueue and _should_enqueue(
-                                    settings, library, existing, created=False, changed=False
+                                    settings, db, library, existing, created=False, changed=False
                                 ):
                                     try:
                                         _job, newly = db.enqueue(
@@ -218,7 +220,7 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                                              f"source changed: {rel}", book_id=book_id)
                             book = db.get_book(book_id) or {}
                             if enqueue and _should_enqueue(
-                                settings, library, book, created=created, changed=changed
+                                settings, db, library, book, created=created, changed=changed
                             ):
                                 try:
                                     _job, newly = db.enqueue(
@@ -238,6 +240,9 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
             # Missing and moved detection. Output is never deleted.
             for book in db.list_books(library_id=library.id, limit=1_000_000):
                 if book["id"] in seen_ids or book["availability"] == "missing":
+                    continue
+                logical = db.get_logical_book(int(book["id"]))
+                if logical and logical.get("source_kind") == "virtual":
                     continue
                 sha = book.get("source_sha256")
                 moved = scanned_by_sha.get(sha) if sha else None

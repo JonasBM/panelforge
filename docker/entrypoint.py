@@ -43,9 +43,11 @@ def main() -> int:
         os.umask(0o002)
 
     if os.geteuid() == 0:
-        for name in ("/config", "/cache", "/output", "/metadata", "/work", "/work/tmp", "/tmp"):
+        for name in ("/config", "/cache", "/panelforge/Books", "/panelforge/Metadata",
+                     "/exchange", "/work", "/work/tmp", "/tmp"):
             _ensure_dir(name)
-        for name in ("/config", "/cache", "/output", "/metadata", "/work", "/work/tmp"):
+        for name in ("/config", "/cache", "/panelforge/Books", "/panelforge/Metadata",
+                     "/exchange", "/work", "/work/tmp"):
             try:
                 os.chown(name, pUid, pGid)
             except OSError as exc:

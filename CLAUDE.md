@@ -67,6 +67,14 @@ page per panel.
   908 panels, 11 mandatory review pages (from 41), 0 omitted substantive text.
   Previous five-chapter annotations preserved at 129/129, 0 FP, IoU 0.972. See
   `docs/release-0.1.0-rc.4.md`.
+- **RC7 implementation review candidate (2026-12-05, local only):** storage
+  consolidated under `/panelforge` (`Books/`, `Metadata/`) with one restricted
+  `/exchange` mount; RC7 adapter/metadata-reader assets are administrator-owned.
+  Migration v5 adds logical identity/source revision tables; volume-first
+  planning and virtual-volume assembly reuse chapter caches without intermediate
+  CBZ; AVIF pages decode and export. CWA adapter tested against official CWA
+  v4.0.8/Calibre 9.1.0. Not published, deployed or bulk-run. See
+  `docs/release-0.1.0-rc.7.md`, `docs/organization.md`, `docs/cwa-integration.md`.
 - **Metadata preservation/export (2026-12-04, RC5):** raw ComicInfo and
   exact series/volume/chapter are preserved; filename parsing fixes
   volume-only names and never produces an author. Optional Mangarr public API
@@ -78,15 +86,9 @@ page per panel.
   page-1 JPEG cover, author enriched, OPF/KFX valid. Published as
   `v0.1.0-rc.6` (GHCR digest `sha256:4ecfb4bb…ae79`). See
   `docs/metadata.md`, `docs/metadata-export.md`, `docs/calibre-cwa.md`.
-- **Persistent CWA integration (2026-12-04, local validation):** completed KFX
-  is submitted through CWA's own ingest service; an OPF/cover sidecar store is
-  consumed by two narrowly scoped Calibre plugins (metadata reader + receipt).
-  SQLite migration v4 adds an idempotent outbox with receipts/retries. CWA
-  duplicate handling must be `ignore`; auto-convert must ignore KFX. Tested
-  against upstream CWA v4.0.8 / Calibre 9.1.0 with exact KFX/cover checksums,
-  correct title/author/series/index/identifiers and one record after repeat
-  publication. Disabled by default; no CWA database access or external
-  `calibredb` writer. See `docs/cwa-integration.md`.
+- **Persistent CWA integration (RC6, superseded by RC7):** RC6 used two plugins
+  and a receipt plugin. RC7 replaces the installer/receipt with a restricted
+  `/exchange`, an administrator-owned adapter and one metadata-reader asset.
 - **Metadata provenance fix:** absent ComicInfo no longer reports
   `metadata_source=comicinfo`.
 - **Calibre integration pilot prepared (2026-12-04, local only):** an isolated

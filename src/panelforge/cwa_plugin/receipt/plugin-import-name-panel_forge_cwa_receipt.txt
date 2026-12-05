@@ -1,1 +1,0 @@
-plugin-import-name-panel_forge_cwa_receipt
