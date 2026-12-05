@@ -23,7 +23,7 @@ Beta release: PDOC Guided View and the library cover thumbnail were confirmed on
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/JonasBM/panelforge/main/unraid/panelforge-icon.png</Icon>
-  <ExtraParams>--restart=unless-stopped --memory=4g</ExtraParams>
+  <ExtraParams/>
   <PostArgs/>
   <CPUset/>
   <DateInstalled/>
