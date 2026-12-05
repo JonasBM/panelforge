@@ -5,24 +5,18 @@ never takes ownership of the source comic library.
 
 ## 1. Container paths
 
-| Container | Purpose | Access | Default Unraid host path |
+| Container | Purpose | Access | Unraid host path |
 |---|---|---|---|
-| `/config` | settings, SQLite DB, logs, backups | RW | `/mnt/user/appdata/panelforge` |
-| `/input/manga` | manga source library | RO | `/mnt/user/manga` |
-| `/panelforge` | parent of `Books/` and `Metadata/` | RW | `/mnt/user/BIBLIOTECA/PanelForge` |
-| `/exchange` | optional restricted CWA exchange | RW | `/mnt/user/BIBLIOTECA/inbox/panelforge` |
-| `/work` | disposable jobs, zips, intermediates | RW | `/mnt/user/appdata/panelforge/work` |
+| `/config` | settings, SQLite DB, logs, backups | RW | default `/mnt/user/appdata/panelforge` |
+| `/input/manga` | manga source library | RO | user-selected, required |
+| `/panelforge` | parent of `Books/` and `Metadata/` | RW | user-selected, required |
+| `/exchange` | optional restricted CWA exchange | RW | user-selected, optional |
+| `/work` | disposable jobs, zips, intermediates | RW | user-selected, required |
 
 All container paths have built-in defaults in `ServiceSettings`; mounts
-provide the storage. The paths are saved in `/config/settings.json` and are not
-normally configured through container environment variables. Existing RC6
-installations that still expose `/output` and `/metadata` continue to use those
-paths until the administrator remaps the volumes; the loader switches to the
-consolidated paths only when the legacy paths are absent and the new parent
-exists. `PANELFORGE_CONFIG` remains the CLI/service config-directory override;
-`PANELFORGE_OUTPUT`, `PANELFORGE_METADATA`, `PANELFORGE_WORK` and
-`PANELFORGE_CWA_EXCHANGE_DIR` only seed a brand-new `settings.json` and never
-override an existing file.
+provide the storage. The paths are saved in `/config/settings.json`.
+`PANELFORGE_CONFIG` remains the CLI/service config-directory override. No
+application path or storage-layout environment variables are supported.
 
 Optional model artifacts are inside the image at `/models` (read-only); they
 are not part of the writable storage contract. Benchmark output defaults to
@@ -44,10 +38,10 @@ path, a default direction (`ltr`/`rtl`) and an automation policy.
 └── backups/
 ```
 
-`settings.json` is chmod 0600 and does not contain the legacy auth token.
-`auth.json` (Argon2id hash) and `session-secret` live in `/config` with mode
-0600. Obsolete `setup-token` files from older releases are removed on startup.
-Database and settings backups live in `backups/` when created with the CLI.
+`settings.json` is chmod 0600 and does not contain secrets.
+`auth.json` (Argon2id hash, session epoch) and `session-secret` live in
+`/config` with mode 0600. Database and settings backups live in `backups/` when
+created with the CLI.
 
 Do not put books, extracted pages or preview collections under `/config`.
 

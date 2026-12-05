@@ -162,7 +162,6 @@ def _metadata_payload(metadata: BookMetadata, opf_bytes: bytes) -> dict[str, Any
         "series": metadata.series,
         "series_index": metadata.volume_sort if metadata.volume_sort is not None else metadata.chapter_sort,
         "identifiers": identifiers,
-        "panelforge_id": identifiers.get("panelforge", ""),
     }
 
 
@@ -221,7 +220,6 @@ def submit_book(
             "schema": "panelforge.cwa-sidecar",
             "version": 1,
             "kfx_sha256": digest,
-            "panelforge_id": metadata_payload.get("identifiers", {}).get("panelforge", ""),
             "logical_id": logical_id,
             "opf": opf_rel,
             "opf_sha256": hashlib.sha256(opf_bytes).hexdigest(),

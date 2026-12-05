@@ -1,32 +1,25 @@
 from __future__ import annotations
 
-import base64
 import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from panelforge.metadata.config import MetadataConfig
-from panelforge.service import settings as settings_module
 from panelforge.service.api import create_app
 from panelforge.service.settings import (
     CwaConfig,
     LibraryConfig,
     ServiceSettings,
 )
-
-
-def _auth(env) -> dict[str, str]:
-    env.settings.auth_token = "secret"
-    env.settings.save()
-    return {"Authorization": "Basic " + base64.b64encode(b"u:secret").decode()}
+from tests.service.auth_utils import login
 
 
 def _loaded(config_dir: Path) -> ServiceSettings:
     return ServiceSettings.load(config_dir)
 
 
-def test_existing_settings_win_over_legacy_environment(tmp_path, monkeypatch):
+def test_saved_settings_ignore_environment_variables(tmp_path, monkeypatch):
     config = tmp_path / "config"
     original = ServiceSettings(
         config_dir=config,
@@ -54,12 +47,11 @@ def test_existing_settings_win_over_legacy_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("PANELFORGE_FRAMING", "adaptive")
     monkeypatch.setenv("PANELFORGE_SESSION_HOURS", "1")
     monkeypatch.setenv("PANELFORGE_SECURE_COOKIES", "false")
-    monkeypatch.setenv("PANELFORGE_OUTPUT", str(tmp_path / "legacy-output"))
+    monkeypatch.setenv("PANELFORGE_OUTPUT", str(tmp_path / "ignored-output"))
     monkeypatch.setenv("PANELFORGE_METADATA_ENRICH", "true")
-    monkeypatch.setenv("PANELFORGE_MANGARR_URL", "http://legacy:3000")
+    monkeypatch.setenv("PANELFORGE_MANGARR_URL", "http://ignored:3000")
     monkeypatch.setenv("PANELFORGE_CWA_ENABLED", "true")
-    monkeypatch.setenv("PANELFORGE_CWA_EXCHANGE_DIR", str(tmp_path / "legacy-exchange"))
-    monkeypatch.setenv("PANELFORGE_AUTH_TOKEN", "runtime-token")
+    monkeypatch.setenv("PANELFORGE_CWA_EXCHANGE_DIR", str(tmp_path / "ignored-exchange"))
     monkeypatch.setenv("PANELFORGE_MANGARR_API_KEY", "runtime-key")
 
     loaded = _loaded(config)
@@ -76,67 +68,35 @@ def test_existing_settings_win_over_legacy_environment(tmp_path, monkeypatch):
     assert loaded.metadata.mangarr_url == "http://saved:3000"
     assert loaded.cwa.enabled is False
     assert loaded.cwa.exchange_dir == tmp_path / "exchange"
-    # Secrets remain runtime-injected and are never written to settings.json.
-    assert loaded.auth_token == "runtime-token"
+    # Only the Mangarr API key is runtime-injected.
     assert loaded.metadata.mangarr_api_key == "runtime-key"
     data = json.loads((config / "settings.json").read_text())
     assert data["detector"] == "kumiko"
-    assert data["auth_token"] == ""
     assert "mangarr_api_key" not in json.dumps(data)
 
 
-def test_fresh_install_seeds_legacy_environment_then_becomes_authoritative(
-    tmp_path, monkeypatch
-):
+def test_fresh_settings_use_built_in_defaults(tmp_path, monkeypatch):
     config = tmp_path / "config"
     library = tmp_path / "library"
-    library.mkdir()
-    monkeypatch.setenv("PANELFORGE_OUTPUT", str(tmp_path / "books"))
-    monkeypatch.setenv("PANELFORGE_METADATA", str(tmp_path / "metadata"))
-    monkeypatch.setenv("PANELFORGE_WORK", str(tmp_path / "work"))
-    monkeypatch.setenv("PANELFORGE_INPUT_MANGA", str(library))
+    monkeypatch.setenv("PANELFORGE_OUTPUT", str(tmp_path / "ignored"))
     monkeypatch.setenv("PANELFORGE_DETECTOR", "hybrid")
-    monkeypatch.setenv("PANELFORGE_INFERENCE_BACKEND", "ncnn-vulkan")
-    monkeypatch.setenv("PANELFORGE_ALLOW_SOFTWARE_VULKAN", "true")
     monkeypatch.setenv("PANELFORGE_REVIEW_POLICY", "warn")
-    monkeypatch.setenv("PANELFORGE_SESSION_HOURS", "36")
-    monkeypatch.setenv("PANELFORGE_SECURE_COOKIES", "true")
-    monkeypatch.setenv("PANELFORGE_METADATA_ENRICH", "true")
-    monkeypatch.setenv("PANELFORGE_MANGARR_URL", "http://mangarr:3000")
     monkeypatch.setenv("PANELFORGE_CWA_ENABLED", "true")
-    monkeypatch.setenv("PANELFORGE_CWA_EXCHANGE_DIR", str(tmp_path / "exchange"))
-    monkeypatch.setenv("PANELFORGE_MANGARR_API_KEY", "runtime-key")
 
-    created = ServiceSettings.load(config)
-    assert (config / "settings.json").is_file()
-    assert created.detector == "hybrid"
-    assert created.inference_backend == "ncnn-vulkan"
-    assert created.allow_software_vulkan is True
-    assert created.review_policy == "warn"
-    assert created.session_hours == 36
-    assert created.secure_cookies is True
-    assert created.metadata.enabled is True
-    assert created.metadata.mangarr_url == "http://mangarr:3000"
-    assert created.cwa.enabled is True
+    created = ServiceSettings(
+        config_dir=config, libraries=[LibraryConfig("manga", library)]
+    )
+    assert created.detector == "multipass"
+    assert created.review_policy == "require"
+    assert created.cwa.enabled is False
+    assert created.output_dir == Path("/panelforge/Books")
     assert created.libraries[0].path == library
-    assert created.metadata.mangarr_api_key == "runtime-key"
-    assert "runtime-key" not in (config / "settings.json").read_text()
-
-    # Later environment changes cannot silently override the saved values.
-    monkeypatch.setenv("PANELFORGE_DETECTOR", "kumiko")
-    monkeypatch.setenv("PANELFORGE_REVIEW_POLICY", "require")
-    monkeypatch.setenv("PANELFORGE_CWA_ENABLED", "false")
-    reloaded = ServiceSettings.load(config)
-    assert reloaded.detector == "hybrid"
-    assert reloaded.review_policy == "warn"
-    assert reloaded.cwa.enabled is True
 
 
-def test_api_and_webui_settings_persist_across_restart(env, monkeypatch):
-    monkeypatch.setenv("PANELFORGE_AUTH_TOKEN", "secret")
-    headers = _auth(env)
+def test_api_and_webui_settings_persist_across_restart(env):
     with TestClient(create_app(env.settings, start_services=False)) as client:
-        response = client.put("/api/settings", headers=headers, json={
+        login(client, env.settings)
+        response = client.put("/api/settings", json={
             "detector": "hybrid",
             "inference_backend": "ncnn-vulkan",
             "allow_software_vulkan": True,
@@ -144,7 +104,7 @@ def test_api_and_webui_settings_persist_across_restart(env, monkeypatch):
             "review_policy": "warn",
             "framing": "legacy",
             "session_hours": 36,
-            "secure_cookies": True,
+            "secure_cookies": False,
             "metadata": {
                 "enabled": True,
                 "mangarr_url": "http://mangarr:3000",
@@ -179,7 +139,7 @@ def test_api_and_webui_settings_persist_across_restart(env, monkeypatch):
             "direction_manga": "rtl",
             "automation_manga": "manual",
         }
-        response = client.post("/ui/settings", headers=headers, data=form,
+        response = client.post("/ui/settings", data=form,
                                follow_redirects=False)
         assert response.status_code == 303
 
@@ -197,7 +157,8 @@ def test_api_and_webui_settings_persist_across_restart(env, monkeypatch):
 
     # Recreate the application from disk: this models container recreation.
     with TestClient(create_app(persisted, start_services=False)) as client:
-        response = client.get("/api/settings", headers=headers)
+        login(client, persisted)
+        response = client.get("/api/settings")
         assert response.status_code == 200, response.text
         current = response.json()
         assert current["detector"] == "multipass"
@@ -206,14 +167,10 @@ def test_api_and_webui_settings_persist_across_restart(env, monkeypatch):
 
 
 def test_security_page_persists_session_policy(env):
-    from panelforge.service.auth import AuthManager
-
-    headers = _auth(env)
-    AuthManager(env.settings).create_admin("admin", "a-very-long-password")
     with TestClient(create_app(env.settings, start_services=False)) as client:
+        login(client, env.settings)
         response = client.post(
             "/ui/settings/security",
-            headers=headers,
             data={
                 "enforce_strong_passwords": "on",
                 "session_hours": "48",
@@ -222,33 +179,15 @@ def test_security_page_persists_session_policy(env):
             follow_redirects=False,
         )
         assert response.status_code == 303, response.text
-        login = client.post(
+        login_response = client.post(
             "/login",
-            data={"username": "admin", "password": "a-very-long-password"},
+            data={"username": "admin", "password": "correct horse battery"},
             follow_redirects=False,
         )
-        assert login.status_code == 303
-        cookie = login.headers["set-cookie"]
+        assert login_response.status_code == 303
+        cookie = login_response.headers["set-cookie"]
         assert "; secure" in cookie.lower()
         assert f"Max-Age={48 * 3600}" in cookie
     persisted = ServiceSettings.load(env.settings.config_dir)
     assert persisted.session_hours == 48
     assert persisted.secure_cookies is True
-
-
-def test_environment_seed_helper_is_not_used_for_saved_files(tmp_path, monkeypatch):
-    config = tmp_path / "config"
-    initial = ServiceSettings(
-        config_dir=config,
-        output_dir=tmp_path / "books",
-        metadata_dir=tmp_path / "metadata",
-        work_dir=tmp_path / "work",
-        detector="multipass",
-        libraries=[LibraryConfig("manga", tmp_path / "library")],
-    )
-    initial.save()
-    calls = []
-    monkeypatch.setattr(settings_module, "_apply_environment_seed", lambda s: calls.append(s))
-    loaded = ServiceSettings.load(config)
-    assert loaded.detector == "multipass"
-    assert calls == []

@@ -1,17 +1,15 @@
 # Authentication and sessions
 
-PanelForge v0.1.0-rc.3 uses an application-managed administrator account by
-default. No password or password hash is stored in Docker environment variables,
-the Unraid template, the settings API or logs.
+PanelForge uses an application-managed administrator account. No password or
+password hash is stored in Docker environment variables, the Unraid template,
+the settings API or logs.
 
 ## Modes
 
 | State | Behaviour |
 |---|---|
-| No administrator and no legacy token | Setup required. UI redirects to `/setup`; API reads return 401 and writes 403 until an administrator exists. |
-| Administrator exists | Login required for the WebUI; session cookie authentication for reads/writes. |
-| `PANELFORGE_AUTH_TOKEN` explicitly set | Legacy HTTP Basic compatibility: the token remains valid for API/UI writes. Existing token deployments are not broken. |
-| Administrator plus legacy token | Both are accepted; session login is available and Basic token remains valid. |
+| No administrator | Setup required. UI redirects to `/setup`; API reads return 401 and writes 403 until an administrator exists. |
+| Administrator exists | Login required for the WebUI/API; session cookie authentication for reads/writes. |
 
 ## First-run setup
 
@@ -19,10 +17,9 @@ At first startup `AuthManager` creates only:
 
 - `/config/session-secret` — persistent session-signing key, mode 0600.
 
-When no administrator exists (and no legacy token is configured), opening the
-WebUI automatically shows `/setup`. No setup token is generated, stored or read
-from the environment. The form requires username, password and password
-confirmation.
+When no administrator exists, opening the WebUI automatically shows `/setup`.
+No setup token is generated, stored or read from the environment. The form
+requires username, password and password confirmation.
 
 Account creation is atomic: the complete `auth.json` is created with an
 exclusive hard link, so concurrent first-run requests can create only one
@@ -32,8 +29,7 @@ cannot create another account.
 The password must be at least 12 characters unless the strong-password policy
 is disabled on the setup form. Only an Argon2id hash (salted, time cost 3,
 memory 64 MiB, parallelism 4) is written to `/config/auth.json`. The file is
-mode 0600 and is never returned by the settings API. Any obsolete
-`/config/setup-token` file from RC8 or earlier is removed on startup.
+mode 0600 and is never returned by the settings API.
 
 ## Login, cookies and CSRF
 
@@ -48,12 +44,11 @@ mode 0600 and is never returned by the settings API. Any obsolete
   authentication epoch. A password change or local reset increments the epoch,
   so every existing session is rejected on its next request.
 - Every session-authenticated mutation requires `X-CSRF-Token` (API) or the
-  `_csrf` query parameter (WebUI forms). Basic legacy-token writes do not use
-  the cookie and retain the existing same-origin/token checks.
+  `_csrf` query parameter (WebUI forms).
 - `/logout` is POST-only and CSRF-protected.
 - `/account/password` changes the password after verifying the current one and
   rotates the session/CSRF token.
-- `/api/auth/status` reports setup/admin/legacy/authenticated state; it never
+- `/api/auth/status` reports setup/admin/authenticated state; it never
   returns a hash or password.
 
 ## Password strength policy
@@ -92,28 +87,18 @@ The command:
 
 There is no unauthenticated password-reset route in the HTTP API.
 
-## Persistence, upgrades and migration
+## Persistence and upgrades
 
 - `/config/auth.json` and `/config/session-secret` are on persistent storage and
   survive restarts, container recreation and image upgrades.
-- Existing administrator accounts are preserved; an older `auth.json` without
-  a `session_epoch` is treated as epoch 0.
-- Obsolete `/config/setup-token` files from RC8 and earlier are removed on
-  startup without touching the administrator account.
-- The legacy `PANELFORGE_AUTH_TOKEN` is read only from the environment; the
-  settings writer explicitly stores an empty token and never persists it.
-- To migrate from legacy token auth: remove `PANELFORGE_AUTH_TOKEN`, keep
-  `/config` mounted, restart, and complete `/setup`. Do not delete existing
-  metadata/output.
-- To keep legacy behavior, explicitly set the token environment variable; the
-  default Unraid template no longer contains it.
+- Administrator accounts carry a `session_epoch`; login sessions record it, and
+  a password change or local reset increments it.
 - Passwords/hashes are absent from settings JSON, API responses and logs.
 
 ## Tests
 
 Python service tests cover automatic first-run setup without a token, atomic
 concurrent account creation, Argon2id hash storage, setup disabled after
-creation, existing-installation migration, session cookie flags, CSRF
-rejection, password change/reset session invalidation, logout, login and legacy
-token compatibility. The Playwright `tests/browser/auth_check.mjs` covers the
-real setup/login/password/logout flow.
+creation, session cookie flags, CSRF rejection, password change/reset session
+invalidation, logout and login. The Playwright `tests/browser/auth_check.mjs`
+covers the real setup/login/password/logout flow.

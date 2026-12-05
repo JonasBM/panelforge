@@ -23,7 +23,7 @@ PanelForge path. The service has no external library writer.
 
 - PanelForge writes only `/exchange` and `/panelforge`; CWA owns ingestion and
   library mutation.
-- The RC7 integration uses an administrator-installed Calibre metadata-reader
+- The integration uses an administrator-installed Calibre metadata-reader
   plugin and a `CWA_INGEST_PROCESSOR_CMD` adapter.
 - CWA's database, configuration and library are not accessed by PanelForge.
 - CWA's original processor remains responsible for ordinary ebooks, backups,

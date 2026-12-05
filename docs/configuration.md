@@ -10,7 +10,6 @@ PanelForge separates deployment infrastructure from application behaviour.
   library direction. They are saved in `/config/settings.json` (mode 0600) and
   edited through the WebUI or `PUT /api/settings`.
 - **Runtime secrets** are deployment-injected and never persisted:
-  `PANELFORGE_AUTH_TOKEN` (legacy Basic token) and
   `PANELFORGE_MANGARR_API_KEY`.
 
 ## Application settings and defaults
@@ -51,34 +50,20 @@ container recreation and application updates.
 - Session lifetime and the Secure-cookie flag take effect without a restart:
   the session middleware reads the current saved settings on each request.
 
-## Environment compatibility and migration
+## Environment
 
-Legacy application environment variables remain readable **only to seed a
-brand-new installation**, when `/config/settings.json` does not exist. The
-seeded values are saved immediately. After that:
+There are no application-behaviour environment variables. Settings come from
+the built-in defaults or `/config/settings.json`; the WebUI/API is the only way
+to change them. `PANELFORGE_CONFIG` remains the config-directory override used
+by the service/CLI.
 
-1. `/config/settings.json` is authoritative.
-2. Changing `PANELFORGE_DETECTOR`, `PANELFORGE_REVIEW_POLICY`,
-   `PANELFORGE_INFERENCE_BACKEND`, `PANELFORGE_SESSION_HOURS`,
-   `PANELFORGE_SECURE_COOKIES`, `PANELFORGE_METADATA_ENRICH`,
-   `PANELFORGE_MANGARR_URL`, `PANELFORGE_CWA_ENABLED`,
-   `PANELFORGE_ALLOW_SOFTWARE_VULKAN`, path variables or similar has no effect
-   on an existing installation.
-3. Existing RC7 values are preserved exactly; missing fields in older files use
-   the built-in defaults.
-4. RC6 settings containing the old CWA installer/handoff fields disable the
-   legacy path on load, as before.
-5. `PANELFORGE_CONFIG` remains the config-directory override used by the
-   service/CLI.
-
-The Dockerfile, Unraid template and Compose example no longer set application
-environment defaults. The container listens on internal port 8080; change only
-the host port mapping.
+The Dockerfile, Unraid template and Compose example set no application
+defaults. The container listens on internal port 8080; change only the host port
+mapping.
 
 ## Secret injection
 
 - `PANELFORGE_MANGARR_API_KEY` — optional, masked in the Unraid template or
   supplied by an external secret mechanism. Never written to settings or logs.
-- `PANELFORGE_AUTH_TOKEN` — optional legacy Basic token, environment-only.
 
 No password, API key, token or session secret is written to `settings.json`.

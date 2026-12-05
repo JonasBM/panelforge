@@ -82,23 +82,28 @@ jobs:
           cp artifacts/poc/PoC-Manga.cbz "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
           touch -d '2 days ago' "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
           chmod -R 777 /tmp/pf-service
-          TOKEN=$(python -c 'import secrets; print(secrets.token_hex(16))')
-          docker run -d --name pf-service --cpus=2 --memory=4g             -p 127.0.0.1:18080:8080             -v /tmp/pf-service/config:/config             -v /tmp/pf-service/input:/input:ro             -v /tmp/pf-service/panelforge:/panelforge             -v /tmp/pf-service/work:/work             --user 1000:1000             -e PANELFORGE_AUTH_TOKEN="$TOKEN"             panelforge:ci
+          COOKIE=/tmp/pf-service/cookies.txt
+          docker run -d --name pf-service --cpus=2 --memory=4g             -p 127.0.0.1:18080:8080             -v /tmp/pf-service/config:/config             -v /tmp/pf-service/input:/input:ro             -v /tmp/pf-service/panelforge:/panelforge             -v /tmp/pf-service/work:/work             --user 1000:1000             panelforge:ci
           for i in $(seq 1 40); do
             if curl -sf http://127.0.0.1:18080/health >/tmp/pf-health.json; then break; fi
             sleep 1
           done
           python -c "import json; d=json.load(open('/tmp/pf-health.json')); assert d['database'] and d['worker_alive'] and d['scanner_alive'], d"
-          curl -sf -u "u:$TOKEN" http://127.0.0.1:18080/ >/dev/null
-          curl -sf -u "u:$TOKEN" -X PUT http://127.0.0.1:18080/api/settings \
+          curl -sf -c "$COOKIE" -b "$COOKIE" -X POST http://127.0.0.1:18080/setup \
+            --data 'username=admin&password=correct+horse+battery&confirm=correct+horse+battery' >/dev/null
+          curl -sf -c "$COOKIE" -b "$COOKIE" http://127.0.0.1:18080/ >/tmp/pf-home.html
+          CSRF=$(grep -o 'name="_csrf" value="[^"]*"' /tmp/pf-home.html | head -1 | sed -E 's/.*value="([^"]+)".*/\1/')
+          test -n "$CSRF"
+          curl -sf -b "$COOKIE" -H "X-CSRF-Token: $CSRF" \
+            -X PUT http://127.0.0.1:18080/api/settings \
             -H 'Content-Type: application/json' \
             -d '{"review_policy":"warn"}' >/dev/null
-          curl -sf -u "u:$TOKEN" -X POST http://127.0.0.1:18080/api/scan >/dev/null
+          curl -sf -b "$COOKIE" -H "X-CSRF-Token: $CSRF" -X POST http://127.0.0.1:18080/api/scan >/dev/null
           sleep 2
-          BOOK=$(curl -sf -u "u:$TOKEN" http://127.0.0.1:18080/api/books | python -c "import json,sys; print(json.load(sys.stdin)['books'][0]['id'])")
-          curl -sf -u "u:$TOKEN" -X POST "http://127.0.0.1:18080/api/books/$BOOK/convert" >/dev/null
+          BOOK=$(curl -sf -b "$COOKIE" http://127.0.0.1:18080/api/books | python -c "import json,sys; print(json.load(sys.stdin)['books'][0]['id'])")
+          curl -sf -b "$COOKIE" -H "X-CSRF-Token: $CSRF" -X POST "http://127.0.0.1:18080/api/books/$BOOK/convert" >/dev/null
           for i in $(seq 1 60); do
-            STATE=$(curl -sf -u "u:$TOKEN" "http://127.0.0.1:18080/api/books/$BOOK" | python -c "import json,sys; print(json.load(sys.stdin)['job_state'])")
+            STATE=$(curl -sf -b "$COOKIE" "http://127.0.0.1:18080/api/books/$BOOK" | python -c "import json,sys; print(json.load(sys.stdin)['job_state'])")
             case "$STATE" in completed|completed_with_warnings|failed) break;; esac
             sleep 1
           done

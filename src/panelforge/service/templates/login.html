@@ -4,14 +4,10 @@
 <div class="panel auth-panel">
   <h1>Log in</h1>
   {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-  {% if legacy_only %}
-  <p class="muted">Legacy token authentication is configured. You can continue using HTTP Basic auth, or remove <code>PANELFORGE_AUTH_TOKEN</code> and restart to create an administrator account.</p>
-  {% else %}
   <form method="post" action="/login">
     <p><label>Username <input name="username" autocomplete="username" required autofocus></label></p>
     <p><label>Password <input type="password" name="password" autocomplete="current-password" required></label></p>
     <button type="submit">Log in</button>
   </form>
-  {% endif %}
 </div>
 {% endblock %}

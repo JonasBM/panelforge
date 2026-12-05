@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "panelforge"
-version = "0.1.0rc9"
+version = "0.1.0rc10"
 description = "Automatic comic panel detection with native Kindle KFX Guided View output"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

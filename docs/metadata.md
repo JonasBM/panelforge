@@ -50,9 +50,8 @@ Examples:
 
 ## Optional providers
 
-Metadata enrichment is opt-in (`metadata.enabled`, edited in Settings;
-`PANELFORGE_METADATA_ENRICH` only seeds a brand-new installation). Provider
-failures are warnings and never fail conversion.
+Metadata enrichment is opt-in (`metadata.enabled`, edited in Settings).
+Provider failures are warnings and never fail conversion.
 
 - **Mangarr** uses the public authenticated API only: `/api/v1/series` and
   `/api/v1/series/{id}` with `X-Api-Key`; never a database connection. The

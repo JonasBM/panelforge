@@ -12,9 +12,8 @@ Date: 2026-12-03. Scope: FastAPI service, WebUI editor, service/worker, Docker.
   SameSite=Lax session cookies with expiration, and CSRF tokens on mutations.
   Account creation is atomic; password changes and local resets invalidate all
   existing sessions.
-- All mutation endpoints require either a session with a matching CSRF token or
-  an explicitly configured legacy Basic token plus same-origin validation
-  (`_require_write`).
+- All mutation endpoints require an authenticated session with a matching CSRF
+  token plus same-origin validation (`_require_write`).
 - Whole-book approval requires `confirm: true` in the JSON body; the WebUI also
   asks for an explicit dialog confirmation.
 - No administrator/token means setup-required: UI redirects to `/setup`, API
@@ -46,8 +45,7 @@ and CSRF behavior are unchanged. No new environment variable is introduced.
   cannot create another account.
 - Password recovery is local-CLI only (`panelforge reset-password`), prompts
   without echo and applies Argon2id. There is no unauthenticated HTTP reset.
-- The settings API masks the optional legacy token as `***`; the settings writer
-  stores an empty token and never persists `PANELFORGE_AUTH_TOKEN`.
+- The settings API never exposes passwords, hashes or session material.
 - Passwords/hashes/tokens are not included in API JSON, KFX metadata, URLs or
   normal logs. Login failures use a generic error.
 - Session secrets and administrator hashes are not exposed by the settings API.

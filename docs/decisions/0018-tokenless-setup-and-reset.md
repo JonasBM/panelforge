@@ -1,6 +1,7 @@
 # 0018 — Tokenless first-run setup and local password reset
 
-Date: 2026-12-05. Status: accepted for RC9.
+Date: 2026-12-05. Status: accepted for RC9; pre-release compatibility portions
+superseded by decision 0019.
 
 ## Context
 
@@ -19,8 +20,8 @@ recovery was implemented but did not invalidate existing sessions.
    first-run requests cannot create more than one administrator.
 3. Once an administrator exists, `/setup` redirects to `/login` and refuses to
    create another account. There is no public registration route.
-4. Legacy `PANELFORGE_AUTH_TOKEN` remains supported for explicit existing
-   installations but does not reopen registration.
+4. This release removed the legacy `PANELFORGE_AUTH_TOKEN` mode; session login
+   is the only authentication mechanism.
 5. Password recovery is local-CLI only:
    `panelforge reset-password --config-dir /config`. It uses hidden interactive
    prompts, the existing Argon2id storage and the current strong-password
@@ -35,7 +36,8 @@ recovery was implemented but did not invalidate existing sessions.
 
 - First-run deployment needs no out-of-band secret.
 - `PANELFORGE_SETUP_TOKEN` is removed.
+- `PANELFORGE_AUTH_TOKEN` is removed; administrator sessions are the only
+  authentication path.
 - Password recovery is available from the container console without exposing a
   network endpoint.
-- CSRF, Argon2id hashing, session cookie flags and legacy token behavior are
-  unchanged.
+- CSRF, Argon2id hashing and session cookie flags are unchanged.

@@ -1,7 +1,8 @@
 """Application-managed administrator authentication.
 
-Passwords are stored only as salted Argon2id hashes under /config. The legacy
-PANELFORGE_AUTH_TOKEN remains accepted for explicitly configured installations.
+Passwords are stored only as salted Argon2id hashes under /config. The WebUI
+uses administrator sessions with CSRF protection; there is no token-based
+authentication mode.
 """
 
 from __future__ import annotations
@@ -23,9 +24,6 @@ from .settings import ServiceSettings
 AUTH_SCHEMA = "panelforge.auth"
 AUTH_VERSION = 1
 SESSION_SECRET_FILE = "session-secret"
-# RC8 and earlier used a one-time setup token. It is no longer generated; any
-# file left by an older installation is removed on startup.
-LEGACY_SETUP_TOKEN_FILE = "setup-token"
 AUTH_FILE = "auth.json"
 MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_LENGTH = 1024
@@ -85,7 +83,6 @@ def validate_password(password: str, *, enforce_strong: bool = True) -> None:
 
 class AuthManager:
     def __init__(self, settings: ServiceSettings) -> None:
-        self.settings = settings
         self.root = Path(settings.config_dir)
         self.auth_path = self.root / AUTH_FILE
         self.hasher = PasswordHasher(
@@ -93,16 +90,12 @@ class AuthManager:
         )
 
     @property
-    def legacy_token(self) -> str:
-        return str(self.settings.auth_token or "")
-
-    @property
     def admin_exists(self) -> bool:
         return self._load() is not None
 
     @property
     def setup_required(self) -> bool:
-        return not self.admin_exists and not self.legacy_token
+        return not self.admin_exists
 
     @property
     def username(self) -> str | None:
@@ -127,16 +120,15 @@ class AuthManager:
             return None
         if not data.get("password_hash") or not data.get("username"):
             return None
+        if not isinstance(data.get("session_epoch"), int):
+            return None
         return data
 
     def ensure_files(self) -> None:
-        """Create the persistent session secret and remove obsolete tokens."""
+        """Create the persistent session secret."""
         secret_path = self.root / SESSION_SECRET_FILE
         if not secret_path.is_file():
             _atomic_write(secret_path, secrets.token_urlsafe(48) + "\n")
-        # RC8 generated a one-time setup token. First-run setup no longer uses
-        # one, so remove any stale file without touching auth.json.
-        (self.root / LEGACY_SETUP_TOKEN_FILE).unlink(missing_ok=True)
 
     @property
     def session_secret(self) -> str:
@@ -152,10 +144,9 @@ class AuthManager:
     @property
     def session_epoch(self) -> int:
         record = self._load()
-        try:
-            return int((record or {}).get("session_epoch", 0))
-        except (TypeError, ValueError):
-            return 0
+        if not record:
+            raise InputError("administrator account does not exist")
+        return int(record["session_epoch"])
 
     def create_admin(
         self, username: str, password: str, *, enforce_strong_passwords: bool = True
@@ -179,7 +170,6 @@ class AuthManager:
             _exclusive_write(self.auth_path, json.dumps(payload, indent=2) + "\n")
         except FileExistsError as exc:
             raise InputError("administrator already exists") from exc
-        (self.root / LEGACY_SETUP_TOKEN_FILE).unlink(missing_ok=True)
 
     def verify_password(self, username: str, password: str) -> bool:
         record = self._load()
@@ -192,11 +182,7 @@ class AuthManager:
 
     @staticmethod
     def _next_epoch(record: dict[str, Any]) -> int:
-        try:
-            current = int(record.get("session_epoch", 0))
-        except (TypeError, ValueError):
-            current = 0
-        return current + 1
+        return int(record["session_epoch"]) + 1
 
     def change_password(self, current_password: str, new_password: str) -> None:
         record = self._load()

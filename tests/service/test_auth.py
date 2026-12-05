@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -13,8 +12,6 @@ from panelforge.service.auth import AuthManager
 
 
 def _app(env):
-    env.settings.auth_token = ""
-    env.settings.save()
     return TestClient(create_app(env.settings, start_services=False))
 
 
@@ -65,9 +62,10 @@ def test_first_run_setup_login_csrf_and_password_change(env):
         payload = auth_file.read_text()
         assert "$argon2id$" in payload
         assert "correct horse battery" not in payload
+        record = json.loads(payload)
+        assert record["session_epoch"] == 0
         settings_api = client.get("/api/settings").json()
         assert "password_hash" not in settings_api
-        assert settings_api["auth_token"] in {"", "***"}
 
         home = client.get("/")
         assert home.status_code == 200
@@ -145,49 +143,7 @@ def test_concurrent_account_creation_has_exactly_one_winner(env):
     assert AuthManager(env.settings).admin_exists
 
 
-def test_existing_installation_preserves_admin_and_removes_setup_token(env):
-    auth = AuthManager(env.settings)
-    auth.ensure_files()
-    auth.create_admin("admin", "existing long password")
-    # Simulate an RC8 auth.json and an obsolete setup-token file.
-    record = json.loads((env.settings.config_dir / "auth.json").read_text())
-    record.pop("session_epoch", None)
-    (env.settings.config_dir / "auth.json").write_text(json.dumps(record, indent=2))
-    token = env.settings.config_dir / "setup-token"
-    token.write_text("obsolete-token\n")
-    token.chmod(0o600)
-
-    with _app(env) as client:
-        assert not token.exists()
-        status = client.get("/api/auth/status").json()
-        assert status["admin_exists"] is True
-        assert status["setup_required"] is False
-        assert client.get("/setup", follow_redirects=False).status_code == 303
-        login = client.post(
-            "/login",
-            data={"username": "admin", "password": "existing long password"},
-            follow_redirects=False,
-        )
-        assert login.status_code == 303
-        assert client.get("/api/books").status_code == 200
-
-
-def test_legacy_token_remains_supported(env):
-    env.settings.auth_token = "legacy-secret"
-    env.settings.save()
-    assert "legacy-secret" not in (env.settings.config_dir / "settings.json").read_text()
-    with TestClient(create_app(env.settings, start_services=False)) as client:
-        assert not (env.settings.config_dir / "setup-token").exists()
-        assert client.get("/api/books").status_code == 401
-        auth = {"Authorization": "Basic " + base64.b64encode(b"u:legacy-secret").decode()}
-        assert client.get("/api/books", headers=auth).status_code == 200
-        assert client.post("/api/scan", headers=auth).status_code == 200
-        assert client.get("/setup", follow_redirects=False).status_code == 303
-
-
 def test_cli_password_reset_invalidates_existing_sessions(env, monkeypatch):
-    env.settings.auth_token = ""
-    env.settings.save()
     with _app(env) as client:
         client.post(
             "/setup",
@@ -223,8 +179,6 @@ def test_cli_password_reset_invalidates_existing_sessions(env, monkeypatch):
 
 
 def test_password_change_signs_out_other_sessions(env):
-    env.settings.auth_token = ""
-    env.settings.save()
     with _app(env) as first, _app(env) as second:
         created = first.post(
             "/setup",
@@ -293,8 +247,6 @@ def test_password_policy_can_be_disabled_at_setup_and_changed_in_security(env):
 
 
 def test_password_policy_applies_to_local_reset(env):
-    env.settings.auth_token = ""
-    env.settings.save()
     auth = AuthManager(env.settings)
     auth.ensure_files()
     auth.create_admin("admin", "short", enforce_strong_passwords=False)

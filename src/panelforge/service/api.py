@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import os
@@ -170,20 +169,6 @@ def _enrich_panel_pages(panel_data: dict[str, Any] | None) -> None:
         review["required"] = severity == "review"
 
 
-def _auth_ok(request: Request, token: str) -> bool:
-    if not token:
-        return True
-    header = request.headers.get("authorization", "")
-    if not header.lower().startswith("basic "):
-        return False
-    try:
-        decoded = base64.b64decode(header.split(" ", 1)[1]).decode("utf-8")
-        _user, _, password = decoded.partition(":")
-    except Exception:
-        return False
-    return secrets.compare_digest(password, token)
-
-
 def _session_user(request: Request) -> str | None:
     try:
         session = request.session
@@ -193,10 +178,10 @@ def _session_user(request: Request) -> str | None:
     if session.get("user") and expires >= time.time():
         try:
             expected = request.app.state.ctx.auth.session_epoch
-            actual = int(session.get("epoch", 0))
-        except Exception:
-            expected = actual = 0
-        if actual == expected:
+            actual = int(session["epoch"])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            expected = actual = None
+        if expected is not None and actual == expected:
             return str(session["user"])
     if session:
         session.clear()
@@ -213,14 +198,7 @@ def _csrf_token(request: Request) -> str:
 def _require_read(request: Request) -> None:
     if _session_user(request):
         return
-    token = request.app.state.ctx.settings.auth_token
-    if token and _auth_ok(request, token):
-        return
-    raise HTTPException(
-        status_code=401,
-        detail="authentication required",
-        headers={"WWW-Authenticate": 'Basic realm="PanelForge"'},
-    )
+    raise HTTPException(status_code=401, detail="authentication required")
 
 
 def _same_origin(request: Request) -> bool:
@@ -250,16 +228,9 @@ async def _require_write(request: Request) -> None:
         if not expected or not supplied or not secrets.compare_digest(str(supplied), expected):
             raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
         return
-    token = request.app.state.ctx.settings.auth_token
-    if token and _auth_ok(request, token):
-        return
     if request.app.state.ctx.auth.setup_required:
         raise HTTPException(status_code=403, detail="administrator setup is required")
-    raise HTTPException(
-        status_code=401,
-        detail="authentication required",
-        headers={"WWW-Authenticate": 'Basic realm="PanelForge"'},
-    )
+    raise HTTPException(status_code=401, detail="authentication required")
 
 
 def create_app(
@@ -390,13 +361,13 @@ def create_app(
             "settings": ctx.settings,
             "active": active,
             "version": __version__,
-            "auth_required": bool(auth.admin_exists or auth.legacy_token or auth.setup_required),
+            "auth_required": bool(auth.admin_exists or auth.setup_required),
             "session_user": session_user,
             "csrf_token": _csrf_token(request),
             "setup_required": auth.setup_required,
             "last_scan": ctx.last_scan,
             "msg": request.query_params.get("msg"),
-            "writable": bool(session_user or auth.legacy_token),
+            "writable": bool(session_user),
         }
         base.update(context)
         return templates.TemplateResponse(request, name, base)
@@ -406,7 +377,6 @@ def create_app(
         if (
             exc.status_code == 401
             and not request.url.path.startswith("/api/")
-            and not auth.legacy_token
         ):
             target = "/setup" if auth.setup_required else "/login"
             return RedirectResponse(target, status_code=303)
@@ -446,8 +416,7 @@ def create_app(
         return {
             "setup_required": auth.setup_required,
             "admin_exists": auth.admin_exists,
-            "legacy_token": bool(auth.legacy_token),
-            "authenticated": bool(user or (auth.legacy_token and _auth_ok(request, auth.legacy_token))),
+            "authenticated": bool(user),
             "username": user or auth.username,
             "enforce_strong_passwords": auth.enforce_strong_passwords,
         }
@@ -456,8 +425,6 @@ def create_app(
     def ui_setup(request: Request) -> HTMLResponse:
         if auth.admin_exists:
             return RedirectResponse("/login", status_code=303)
-        if auth.legacy_token:
-            return RedirectResponse("/", status_code=303)
         return render(request, "setup.html", "login", error=None)
 
     @app.post("/setup", response_class=HTMLResponse)
@@ -497,10 +464,7 @@ def create_app(
             return RedirectResponse("/setup", status_code=303)
         if _session_user(request):
             return RedirectResponse("/", status_code=303)
-        return render(
-            request, "login.html", "login",
-            error=None, legacy_only=bool(auth.legacy_token and not auth.admin_exists),
-        )
+        return render(request, "login.html", "login", error=None)
 
     @app.post("/login", response_class=HTMLResponse)
     async def ui_login_post(request: Request) -> HTMLResponse:
@@ -515,7 +479,6 @@ def create_app(
         return render(
             request, "login.html", "login",
             error="Invalid username or password.",
-            legacy_only=bool(auth.legacy_token and not auth.admin_exists),
         )
 
     @app.post("/logout", dependencies=[Depends(_require_write)])
@@ -530,7 +493,6 @@ def create_app(
             request, "account.html", "account",
             error=None, message=None, admin_exists=auth.admin_exists,
             enforce_strong_passwords=auth.enforce_strong_passwords,
-            legacy_token=bool(auth.legacy_token),
         )
 
     @app.post("/account/password", response_class=HTMLResponse,
@@ -543,7 +505,7 @@ def create_app(
         error = None
         message = None
         if not auth.admin_exists:
-            error = "No administrator password is configured; the legacy token is still active."
+            error = "No administrator account is configured."
         elif new != confirm:
             error = "New passwords do not match."
         else:
@@ -558,7 +520,6 @@ def create_app(
             request, "account.html", "account",
             error=error, message=message, admin_exists=auth.admin_exists,
             enforce_strong_passwords=auth.enforce_strong_passwords,
-            legacy_token=bool(auth.legacy_token),
         )
 
     @app.get("/settings/security", response_class=HTMLResponse,
@@ -592,7 +553,6 @@ def create_app(
             )
             updated["secure_cookies"] = form.get("secure_cookies") is not None
             candidate = ServiceSettings.from_dict(updated)
-            candidate.auth_token = ctx.settings.auth_token
             candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
             candidate.save()
         except Exception as exc:
@@ -1073,10 +1033,7 @@ def create_app(
 
     @app.get("/api/settings", dependencies=[Depends(_require_read)])
     def api_settings_get() -> dict[str, Any]:
-        data = ctx.settings.to_dict()
-        # Do not return the auth token to read clients.
-        data["auth_token"] = "***" if data.get("auth_token") else ""
-        return data
+        return ctx.settings.to_dict()
 
     @app.put("/api/settings", dependencies=[Depends(_require_write)])
     async def api_settings_put(request: Request) -> dict[str, Any]:
@@ -1101,7 +1058,6 @@ def create_app(
             raise HTTPException(400, str(exc)) from exc
         # Runtime secrets are deployment-injected and are not part of the
         # settings payload, so carry them across the rebuild.
-        candidate.auth_token = ctx.settings.auth_token
         candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
         enabling_auto = candidate.automation_enabled and not old_auto
         if enabling_auto and any(lib.automation == "auto" for lib in candidate.libraries) and not confirm:
@@ -1268,7 +1224,6 @@ def create_app(
         book = _book_public(book_or_404(book_id), ctx.settings)
         return render(
             request, "editor.html", "review", book=book, initial_page=max(1, page),
-            writable=bool(ctx.settings.auth_token),
         )
 
     @app.get("/queue", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
@@ -1430,7 +1385,6 @@ def create_app(
         except Exception as exc:
             log.warning("settings validation failed: %s", exc)
             return redirect(request, "/settings", "settings+validation+failed")
-        candidate.auth_token = ctx.settings.auth_token
         candidate.metadata.mangarr_api_key = ctx.settings.metadata.mangarr_api_key
         confirm = str(form.get("confirm_full_library", "")) == "on"
         if (candidate.automation_enabled and not ctx.settings.automation_enabled

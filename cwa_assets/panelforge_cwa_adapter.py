@@ -238,17 +238,10 @@ def _kfx_sha(book: dict) -> str | None:
 
 def _matches(request: dict, books: list[dict]) -> tuple[str, list[dict], list[dict]]:
     logical = str(request.get("logical_id") or "").casefold()
-    request_metadata = request.get("metadata") or {}
-    source_id = str(
-        request_metadata.get("panelforge_id")
-        or (request_metadata.get("identifiers") or {}).get("panelforge")
-        or ""
-    ).casefold()
     id_matches = []
     for book in books:
         ids = _identifiers(book)
-        if ((logical and ids.get("panelforge-logical", "").casefold() == logical)
-                or (source_id and ids.get("panelforge", "").casefold() == source_id)):
+        if logical and ids.get("panelforge-logical", "").casefold() == logical:
             id_matches.append(book)
     title = str((request.get("metadata") or {}).get("title") or "").casefold()
     authors = {

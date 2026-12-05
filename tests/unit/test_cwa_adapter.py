@@ -17,18 +17,17 @@ def _adapter():
     return module
 
 
-def _request(logical="logical-1", source="source-1"):
+def _request(logical="logical-1"):
     return {
         "logical_id": logical,
         "metadata": {
             "title": "Series Vol. 01",
             "authors": ["Author"],
-            "panelforge_id": source,
         },
     }
 
 
-def test_adapter_matches_logical_and_legacy_source_identifiers():
+def test_adapter_matches_logical_identifier():
     adapter = _adapter()
     books = [
         {"id": 1, "title": "Series Vol. 01", "authors": "Author",
@@ -42,7 +41,7 @@ def test_adapter_matches_logical_and_legacy_source_identifiers():
          "identifiers": {"panelforge": "source-1"}},
     ]
     _, ids, _ = adapter._matches(_request(), books)
-    assert [book["id"] for book in ids] == [2]
+    assert ids == []
 
 
 def test_adapter_detects_title_author_collision_with_string_authors():

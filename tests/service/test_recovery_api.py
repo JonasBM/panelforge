@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 import shutil
 from pathlib import Path
@@ -13,6 +12,7 @@ from panelforge.service.db import Database
 from panelforge.service.overrides import write_default_overrides
 from panelforge.service.publication import reconcile_publications
 from panelforge.service.worker import process_next
+from tests.service.auth_utils import login
 
 
 def _process(env, action="convert"):
@@ -190,15 +190,16 @@ def test_backup_and_reopen(env, tmp_path):
     assert conn.overview_counts()["books"] == 1
 
 
-def _client(env, token=""):
-    env.settings.auth_token = token
-    env.settings.save()
+def _client(env, authenticated=""):
     app = create_app(env.settings, start_services=False)
-    return TestClient(app)
+    client = TestClient(app)
+    if authenticated:
+        login(client, env.settings)
+    return client
 
 
-def _basic(token):
-    return {"Authorization": "Basic " + base64.b64encode(f"u:{token}".encode()).decode()}
+def _basic(_token=""):
+    return {}
 
 
 def test_api_reads_and_write_auth(env):
@@ -210,7 +211,7 @@ def test_api_reads_and_write_auth(env):
         assert c.get("/api/books").status_code == 401
         assert c.post(f"/api/books/{env.book()['id']}/convert").status_code == 403
     with _client(env, "secret") as c:
-        assert c.get("/api/books").status_code == 401
+        assert c.get("/api/books").status_code == 200
         assert c.get("/api/books", headers=_basic("secret")).status_code == 200
         r = c.post(f"/api/books/{env.book()['id']}/convert", headers=_basic("secret"))
         assert r.status_code == 200

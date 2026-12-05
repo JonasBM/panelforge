@@ -69,10 +69,7 @@ while existing JPEG/PNG pass-through behavior is unchanged.
 
 ## Storage consolidation
 
-New installs use `/panelforge/Books` and `/panelforge/Metadata`. Existing RC6
-settings with `/output` and `/metadata` remain valid while those paths exist;
-the loader switches only when the old paths are absent and `/panelforge` is
-mounted. No file move is required if the host parent is remapped. The optional
+PanelForge uses `/panelforge/Books` and `/panelforge/Metadata`. The optional
 CWA exchange is the only additional mount.
 
 ## Limitations

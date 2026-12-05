@@ -11,9 +11,8 @@ The WebUI is server-rendered Jinja HTML (no Node.js runtime).
   only as salted Argon2id hashes in `/config/auth.json` (0600). Password
   recovery is local-CLI only (`panelforge reset-password`).
 - Session mutations require `X-CSRF-Token` (API) or `_csrf` query parameter
-  (WebUI forms). Logout and password change are POST-only.
-- Explicit `PANELFORGE_AUTH_TOKEN` remains supported for legacy HTTP Basic
-  authentication; it is never persisted to `settings.json`.
+  (WebUI forms). Logout and password change are POST-only. There is no token
+  authentication mode or unauthenticated password-reset endpoint.
 - `/health`, `/api/version` and non-secret `/api/auth/status` are public.
 - Set the session lifetime and Secure-cookie flag under **Settings → Security**
   when served through HTTPS (defaults: 12 hours, Secure off). Both are saved in
@@ -32,7 +31,7 @@ FastAPI's generated OpenAPI docs are at `/docs` and `/openapi.json`.
 |---|---|---|
 | GET | `/health` | DB/worker/scanner status, counts, last scan |
 | GET | `/api/version` | version |
-| GET | `/api/auth/status` | setup/admin/legacy/authenticated state (no secrets) |
+| GET | `/api/auth/status` | setup/admin/authenticated state (no secrets) |
 | GET | `/api/overview` | counts, automation, worker pause, recent events |
 | GET | `/api/libraries` | configured libraries |
 | GET | `/api/books` | filter by `library`, `state`, `review`, `series`, `q`, `limit`, `offset` |

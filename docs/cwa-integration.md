@@ -95,16 +95,15 @@ fresh, valid readiness file exists.
 
 ### Identity
 
-Every RC7 OPF carries:
+Every OPF carries:
 
 - `PANELFORGE` — source-derived UUID (preserved for existing Kindle identity);
 - `PANELFORGE-LOGICAL` — stable logical series/edition/language/volume/chapter
   UUID;
 - provider identifiers and exact volume/chapter values.
 
-The adapter prefers `PANELFORGE-LOGICAL`, falls back to the source-derived
-`PANELFORGE` for legacy RC6 records, and treats multiple matches as uncertain.
-KFX bytes are never changed.
+The adapter matches records by `PANELFORGE-LOGICAL` and treats multiple matches
+as uncertain. KFX bytes are never changed.
 
 ## 3. CWA settings
 

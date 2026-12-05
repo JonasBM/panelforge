@@ -4,6 +4,13 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC10 clean implementation (2026-12-05):** removed pre-release compatibility
+  code (setup-token cleanup, auth epoch fallbacks, legacy auth token,
+  environment seeding, storage-layout migration, RC6 CWA settings and the CWA
+  source-ID fallback). Authentication is session-only; settings come from
+  defaults or `/config/settings.json`. See decision 0019 and
+  `docs/release-0.1.0-rc.10.md`.
+
 - **RC9 tokenless authentication (2026-12-05):** first-run setup displays
   automatically with no setup token; account creation is atomic and disabled
   after the administrator exists. `panelforge reset-password` provides local
@@ -18,9 +25,9 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
   optional `/dev/dri`, masked Mangarr secret). Detector, review/framing,
   inference, software-Vulkan, session policy, metadata, Mangarr URL, CWA,
   automation and library direction are saved in `/config/settings.json` and
-  edited in the WebUI. Legacy environment variables only seed a brand-new
-  installation and never override saved settings. Secrets remain
-  runtime-injected. Published as `v0.1.0-rc.8` (GHCR digest
+  edited in the WebUI. There are no application environment variables
+  (superseded by RC10). Secrets remain runtime-injected. Published as
+  `v0.1.0-rc.8` (GHCR digest
   `sha256:758d42ede1c90768b6656afec216f3389e5e794d2f4d6484f97e415bea4fd7fc`).
   See `docs/configuration.md` and `docs/release-0.1.0-rc.8.md`.
 - **RC7 release (2026-12-05):** `v0.1.0-rc.7` is published as a GitHub

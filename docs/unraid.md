@@ -26,14 +26,13 @@ Template defaults (infrastructure only):
 |---|---|
 | WebUI port | container `8080`, host configurable |
 | `/config` | `/mnt/user/appdata/panelforge` RW |
-| `/input/manga` | `/mnt/user/manga` RO |
-| `/panelforge` | `/mnt/user/BIBLIOTECA/PanelForge` RW (contains `Books/` and `Metadata/`) |
-| `/exchange` | `/mnt/user/BIBLIOTECA/inbox/panelforge` RW (optional, CWA adapter only) |
-| `/work` | `/mnt/user/appdata/panelforge/work` RW |
+| `/input/manga` | user-selected host path, RO, required |
+| `/panelforge` | user-selected host path, RW, required (contains `Books/` and `Metadata/`) |
+| `/exchange` | user-selected host path, RW, optional (CWA adapter only) |
+| `/work` | user-selected host path, RW, required |
 | PUID/PGID | `99`/`100` (verify against share permissions) |
-| TZ | `America/Sao_Paulo` |
-| CPU/memory | `--cpus=2 --memory=4g` (ExtraParams) |
-| Optional hardware | `/dev/dri` device mapping for NCNN Vulkan (empty by default) |
+| TZ | `Etc/UTC` |
+| Optional hardware | add `/dev/dri` in the Unraid WebUI when needed; the template has no device field |
 | Mangarr API key | Optional masked `PANELFORGE_MANGARR_API_KEY` secret injection; never persisted by PanelForge |
 
 Application behaviour is **not** configured in the template. Detector, review

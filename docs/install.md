@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.9`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.10`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid
@@ -38,7 +38,7 @@ docker run -d --name panelforge \
   --restart unless-stopped --cpus=2 --memory=4g \
   -p 8080:8080 \
   -e PUID=99 -e PGID=100 \
-  -e TZ=America/Sao_Paulo \
+  -e TZ=Etc/UTC \
   -v /path/to/config:/config \
   -v /path/to/library:/input/manga:ro \
   -v /path/to/panelforge:/panelforge \
@@ -55,9 +55,7 @@ started with `--user`, those values are left alone. Mounts must be writable by
 that identity. The source mount is read-only. On first start, open the WebUI
 and create the administrator account; passwords are stored only as Argon2id
 hashes. If the administrator password is lost, run
-`panelforge reset-password` from the container console. Existing installations
-may still set `PANELFORGE_AUTH_TOKEN` explicitly for legacy HTTP Basic
-compatibility.
+`panelforge reset-password` from the container console.
 
 Open `http://<host>:8080/`, complete `/setup` if this is a new installation, and
 log in with the administrator account. The session cookie is HttpOnly and
@@ -126,7 +124,7 @@ Application startup complete
 Uvicorn running on http://0.0.0.0:8080
 ```
 
-Logs must not contain passwords, hashes, session secrets or legacy tokens.
+Logs must not contain passwords, hashes or session secrets.
 
 ## Image tags and rollback
 

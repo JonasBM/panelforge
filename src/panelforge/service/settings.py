@@ -2,8 +2,7 @@
 
 Docker configuration owns deployment infrastructure (mounts, port, identity,
 timezone, limits). Application behaviour is stored in ``settings.json`` and
-edited through the WebUI; legacy environment variables only seed a missing
-file. Runtime secrets are never persisted.
+edited through the WebUI. Only the Mangarr API key is injected at runtime.
 """
 
 from __future__ import annotations
@@ -40,13 +39,6 @@ DEFAULT_LOG_LEVEL = "INFO"
 
 def _env(name: str, default: str) -> str:
     return os.environ.get(name, default)
-
-
-def _env_flag(name: str, default: bool = False) -> bool:
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _path(value: str) -> Path:
@@ -119,12 +111,8 @@ class CwaConfig:
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> CwaConfig:
         data = data or {}
-        # RC6 had a CWA config/plugin installer and separate handoff mapping.
-        # Those settings are intentionally not carried forward: the new adapter
-        # is administrator-owned and the only shared mount is /exchange.
-        legacy = "handoff_dir" in data or "calibre_config_dir" in data or "plugin_dir_in_cwa" in data
         return cls(
-            enabled=False if legacy else bool(data.get("enabled", False)),
+            enabled=bool(data.get("enabled", False)),
             exchange_dir=Path(data.get("exchange_dir") or DEFAULT_EXCHANGE_DIR),
             retry_minutes=int(data.get("retry_minutes", 15)),
             max_attempts=int(data.get("max_attempts", 4)),
@@ -158,8 +146,6 @@ class ServiceSettings:
     session_hours: int = DEFAULT_SESSION_HOURS
     secure_cookies: bool = False
     worker_paused: bool = False
-    # Legacy token authentication is deployment-injected and never persisted.
-    auth_token: str = ""
     profile: str = "default"
     log_level: str = DEFAULT_LOG_LEVEL
     metadata: MetadataConfig = field(default_factory=MetadataConfig)
@@ -254,8 +240,6 @@ class ServiceSettings:
             "session_hours": self.session_hours,
             "secure_cookies": self.secure_cookies,
             "worker_paused": self.worker_paused,
-            # Legacy token auth is environment-only; never persist it.
-            "auth_token": "",
             "profile": self.profile,
             "log_level": self.log_level,
             "metadata": self.metadata.to_dict(),
@@ -314,8 +298,6 @@ class ServiceSettings:
             session_hours=int(data.get("session_hours", DEFAULT_SESSION_HOURS)),
             secure_cookies=bool(data.get("secure_cookies", False)),
             worker_paused=bool(data.get("worker_paused", False)),
-            # Secrets are runtime-injected, never loaded from settings.json.
-            auth_token=os.environ.get("PANELFORGE_AUTH_TOKEN", ""),
             profile=str(data.get("profile", "default")),
             log_level=str(data.get("log_level", DEFAULT_LOG_LEVEL)),
             metadata=MetadataConfig.from_dict(data.get("metadata")),
@@ -335,93 +317,18 @@ class ServiceSettings:
             except (OSError, json.JSONDecodeError) as exc:
                 raise InputError(f"cannot read {path}: {exc}") from exc
             settings = cls.from_dict(data)
-            # settings.json is authoritative for application behaviour. Only
-            # runtime secrets are injected from the environment on every load.
-            settings.auth_token = os.environ.get("PANELFORGE_AUTH_TOKEN", "")
             settings.metadata.mangarr_api_key = os.environ.get(
                 "PANELFORGE_MANGARR_API_KEY", ""
             )
-
-            # RC6 installations used separate /output and /metadata mounts.
-            # When those container paths are no longer mounted but the new
-            # consolidated parent exists, switch the persisted paths without
-            # moving any files. If the old paths still exist, keep them.
-            if (str(settings.output_dir) == "/output"
-                    and not Path("/output").exists()
-                    and Path("/panelforge/Books").is_dir()):
-                settings.output_dir = Path("/panelforge/Books")
-            if (str(settings.metadata_dir) == "/metadata"
-                    and not Path("/metadata").exists()
-                    and Path("/panelforge/Metadata").is_dir()):
-                settings.metadata_dir = Path("/panelforge/Metadata")
             settings.validate()
             return settings
         settings = cls(config_dir=config_dir, libraries=[_default_library()])
-        _apply_environment_seed(settings)
-        settings.auth_token = os.environ.get("PANELFORGE_AUTH_TOKEN", "")
         settings.metadata.mangarr_api_key = os.environ.get(
             "PANELFORGE_MANGARR_API_KEY", ""
         )
         settings.validate()
         settings.save()
         return settings
-
-
-def _apply_environment_seed(settings: ServiceSettings) -> None:
-    """Seed a brand-new installation from legacy environment variables.
-
-    Environment compatibility is intentionally limited to the first start,
-    before settings.json exists. Once saved, the WebUI/settings file is the sole
-    source of application behaviour; a later environment change cannot override
-    it. Runtime secrets are handled separately by ``load``/``from_dict``.
-    """
-    if os.environ.get("PANELFORGE_OUTPUT"):
-        settings.output_dir = _path(os.environ["PANELFORGE_OUTPUT"])
-    if os.environ.get("PANELFORGE_METADATA"):
-        settings.metadata_dir = _path(os.environ["PANELFORGE_METADATA"])
-    if os.environ.get("PANELFORGE_WORK"):
-        settings.work_dir = _path(os.environ["PANELFORGE_WORK"])
-    if os.environ.get("PANELFORGE_MODEL_DIR"):
-        settings.model_dir = _path(os.environ["PANELFORGE_MODEL_DIR"])
-    if os.environ.get("PANELFORGE_DETECTOR"):
-        settings.detector = os.environ["PANELFORGE_DETECTOR"]
-    if os.environ.get("PANELFORGE_INFERENCE_BACKEND"):
-        settings.inference_backend = os.environ["PANELFORGE_INFERENCE_BACKEND"]
-    if os.environ.get("PANELFORGE_INFERENCE_DEVICE", "").isdigit():
-        settings.inference_device = int(os.environ["PANELFORGE_INFERENCE_DEVICE"])
-    if "PANELFORGE_ALLOW_SOFTWARE_VULKAN" in os.environ:
-        settings.allow_software_vulkan = _env_flag("PANELFORGE_ALLOW_SOFTWARE_VULKAN")
-    if "PANELFORGE_INFERENCE_FALLBACK_CPU" in os.environ:
-        settings.inference_fallback_cpu = _env_flag(
-            "PANELFORGE_INFERENCE_FALLBACK_CPU", True
-        )
-    if os.environ.get("PANELFORGE_REVIEW_POLICY"):
-        settings.review_policy = os.environ["PANELFORGE_REVIEW_POLICY"]
-    if os.environ.get("PANELFORGE_FRAMING"):
-        settings.framing = os.environ["PANELFORGE_FRAMING"]
-    if os.environ.get("PANELFORGE_SESSION_HOURS"):
-        try:
-            settings.session_hours = int(os.environ["PANELFORGE_SESSION_HOURS"])
-        except ValueError:
-            pass
-    if "PANELFORGE_SECURE_COOKIES" in os.environ:
-        settings.secure_cookies = _env_flag("PANELFORGE_SECURE_COOKIES")
-    if os.environ.get("PANELFORGE_LOG_LEVEL"):
-        settings.log_level = os.environ["PANELFORGE_LOG_LEVEL"]
-    if os.environ.get("PANELFORGE_HOST"):
-        settings.host = os.environ["PANELFORGE_HOST"]
-    if os.environ.get("PANELFORGE_PORT", "").isdigit():
-        settings.port = int(os.environ["PANELFORGE_PORT"])
-    if os.environ.get("PANELFORGE_INPUT_MANGA") and settings.libraries:
-        settings.libraries[0].path = _path(os.environ["PANELFORGE_INPUT_MANGA"])
-    if "PANELFORGE_METADATA_ENRICH" in os.environ:
-        settings.metadata.enabled = _env_flag("PANELFORGE_METADATA_ENRICH")
-    if os.environ.get("PANELFORGE_MANGARR_URL"):
-        settings.metadata.mangarr_url = os.environ["PANELFORGE_MANGARR_URL"]
-    if "PANELFORGE_CWA_ENABLED" in os.environ:
-        settings.cwa.enabled = _env_flag("PANELFORGE_CWA_ENABLED")
-    if os.environ.get("PANELFORGE_CWA_EXCHANGE_DIR"):
-        settings.cwa.exchange_dir = _path(os.environ["PANELFORGE_CWA_EXCHANGE_DIR"])
 
 
 def _default_library() -> LibraryConfig:

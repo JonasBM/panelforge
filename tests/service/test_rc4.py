@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import io
 import json
 import zipfile
@@ -12,18 +11,20 @@ from panelforge.service.api import _book_public, create_app
 from panelforge.service.db import SCHEMA_V1, SCHEMA_V2, Database
 from panelforge.service.scanner import scan_once
 from panelforge.service.worker import _cached_panels, process_next
+from tests.service.auth_utils import login
 from tests.service.conftest import make_cbz
 
 
-def _auth(token: str) -> dict[str, str]:
-    return {"Authorization": "Basic " + base64.b64encode(f"u:{token}".encode()).decode()}
+def _auth(_token: str = "") -> dict[str, str]:
+    return {}
 
 
 def _client(env) -> TestClient:
-    env.settings.auth_token = "secret"
     env.settings.review_policy = "warn"
     env.settings.save()
-    return TestClient(create_app(env.settings, start_services=False))
+    client = TestClient(create_app(env.settings, start_services=False))
+    login(client, env.settings)
+    return client
 
 
 def _process(env):

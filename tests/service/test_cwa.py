@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 from pathlib import Path
@@ -175,16 +174,14 @@ def test_cwa_api_status_and_submit_confirmation(env):
     from fastapi.testclient import TestClient
 
     from panelforge.service.api import create_app
+    from tests.service.auth_utils import login
 
-    env.settings.auth_token = "secret"
-    env.settings.save()
-    headers = {"Authorization": "Basic " + base64.b64encode(b"u:secret").decode()}
     with TestClient(create_app(env.settings, start_services=False)) as client:
-        status = client.get("/api/cwa/status", headers=headers)
+        login(client, env.settings)
+        status = client.get("/api/cwa/status")
         assert status.status_code == 200
         assert status.json()["enabled"] is False
-        assert client.post("/api/cwa/submit-completed", headers=headers,
-                           json={}).status_code == 400
+        assert client.post("/api/cwa/submit-completed", json={}).status_code == 400
 
 
 def test_cwa_stale_readiness_is_not_accepted(env):

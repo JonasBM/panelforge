@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 
 from fastapi.testclient import TestClient
@@ -9,17 +8,19 @@ from panelforge.models import PanelSet
 from panelforge.service.api import create_app
 from panelforge.service.worker import process_next
 from panelforge.validation import validate_kfx
+from tests.service.auth_utils import login
 
 
-def _auth(token: str) -> dict[str, str]:
-    return {"Authorization": "Basic " + base64.b64encode(f"u:{token}".encode()).decode()}
+def _auth(_token: str = "") -> dict[str, str]:
+    return {}
 
 
-def _client(env, token: str = "secret") -> TestClient:
-    env.settings.auth_token = token
+def _client(env) -> TestClient:
     env.settings.review_policy = "warn"
     env.settings.save()
-    return TestClient(create_app(env.settings, start_services=False))
+    client = TestClient(create_app(env.settings, start_services=False))
+    login(client, env.settings)
+    return client
 
 
 def _process(env):
@@ -90,6 +91,7 @@ def test_override_reexport_matches_kfx_and_survives_restart(env, monkeypatch):
 
     # A restart recreates the app but the correction is still there.
     client2 = TestClient(create_app(env.settings, start_services=False))
+    login(client2, env.settings)
     restarted = client2.get(f"/api/books/{book['id']}/editor?page=1", headers=_auth("secret")).json()
     assert restarted["page"]["approved"] is True
     assert restarted["page"]["panels"][0]["source"] == panel["source"]

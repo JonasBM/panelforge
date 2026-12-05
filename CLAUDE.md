@@ -14,6 +14,15 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC10 clean configuration/auth (2026-12-05):** removed pre-release
+  compatibility code: setup-token cleanup, auth-record epoch fallbacks, legacy
+  `PANELFORGE_AUTH_TOKEN`, application environment seeding, storage-layout
+  migration, RC6 CWA settings handling and the CWA source-identifier fallback.
+  Authentication is session-only; settings come from defaults or
+  `/config/settings.json`; `PANELFORGE_CONFIG` and the Mangarr API key secret
+  remain. SQLite migrations and publication recovery are retained. See decision
+  0019 and `docs/release-0.1.0-rc.10.md`.
+
 - **RC9 tokenless setup (2026-12-05):** first-run setup is shown automatically
   when no administrator exists and requires only username/password/confirmation.
   Setup tokens and `PANELFORGE_SETUP_TOKEN` are removed; creation is atomic;

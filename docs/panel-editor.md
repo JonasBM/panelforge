@@ -38,7 +38,7 @@ paths are never exposed to the browser.
   the activation rectangle, and is clearly labelled as simulated geometry, not
   Kindle rendering.
 - Administrator session login with HttpOnly/SameSite cookies and CSRF tokens;
-  legacy HTTP Basic token remains supported for explicit installations.
+  configuration is session-authenticated with CSRF protection.
 
 ## 3. API
 
@@ -107,8 +107,8 @@ score.
 
 ## 6. Review and publication policy
 
-Settings → Review and publication controls `review_policy` (saved in
-`/config/settings.json`; `PANELFORGE_REVIEW_POLICY` only seeds a new install).
+Settings → Review and publication controls `review_policy`
+(saved in `/config/settings.json`).
 Per-book and per-series overrides take precedence over the global setting:
 book → series → global. Only pages classified `review` are mandatory; internal
 refinement diagnostics are `advisory`.

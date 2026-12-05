@@ -11,7 +11,7 @@ docker run -d --name panelforge \
   -v /srv/panelforge:/panelforge \
   -v /srv/panelforge/work:/work \
   -e PUID=1000 -e PGID=1000 \
-  -e TZ=America/Sao_Paulo \
+  -e TZ=Etc/UTC \
   ghcr.io/jonasbm/panelforge:latest
 ```
 
@@ -34,21 +34,15 @@ an automation policy. Default is discovery only.
   `/panelforge/Metadata`, `/work`, `/models`, `/input/manga` (direction `rtl`),
   detector `multipass`, inference `onnx-cpu`, review `require`, framing
   `adaptive`, sessions 12 hours, secure cookies off, metadata and CWA off.
-- Legacy environment variables seed a brand-new installation only (no
-  `settings.json`). Once the file exists, the saved settings are authoritative;
-  changing an application environment variable does not override them.
-- Runtime secrets stay deployment-injected and are never persisted:
-  `PANELFORGE_AUTH_TOKEN` (legacy Basic token) and
-  `PANELFORGE_MANGARR_API_KEY`. The Mangarr URL is a normal saved setting and
-  must not embed credentials.
-- RC6 CWA installer variables are ignored and disable the old configuration
-  path on load.
+- There are no application-behaviour environment variables. Settings come from
+  built-in defaults or `/config/settings.json`; changes are made in the WebUI.
+- The only runtime secret is `PANELFORGE_MANGARR_API_KEY`; it is never persisted.
+  The Mangarr URL is a normal saved setting and must not embed credentials.
 - Library direction and automation are edited in Settings; library paths are
   changed through `PUT /api/settings` or by editing the file while stopped.
 - Do not hardcode host paths in application logic.
 
-See [configuration.md](configuration.md) for the full ownership table and
-migration behavior.
+See [configuration.md](configuration.md) for the full ownership table.
 
 Settings updates via API are validated; duplicate ids/paths and invalid
 directions/ports are rejected. Enabling full-library automation without
@@ -269,9 +263,7 @@ See [panel-editor.md](panel-editor.md).
 - Application-managed administrator: first-run `/setup` is shown
   automatically and requires no token; Argon2id password hash, login sessions
   with HttpOnly SameSite=Lax cookies, expiry and CSRF tokens. Password changes
-  and local CLI resets invalidate existing sessions. Legacy HTTP Basic token
-  remains optional for explicitly configured installations; it is not stored in
-  `settings.json`.
+  and local CLI resets invalidate existing sessions.
 - Public `/health` and `/api/version` only.
 - Downloads and previews resolve database-recorded paths under `/panelforge/Books`
   and `/panelforge/Metadata`; no client path is accepted.
