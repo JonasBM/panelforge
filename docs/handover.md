@@ -9,7 +9,9 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
   author enrichment are allowed while unique logical ID, KFX checksum,
   immutable identifiers, series and index remain mandatory. Actual CWA
   automatic-metadata import confirmed without recovery; negative identity
-  cases remain blocked. See `docs/release-0.1.0-rc.16.md`.
+  cases remain blocked. Published as `v0.1.0-rc.16` (GHCR digest
+  `sha256:78e87c4cf24636d7f5564f292b255c70cab6d9a1a7be8da97c3cfce07c7c058d`).
+  See `docs/release-0.1.0-rc.16.md`.
 - **RC15 unified publication Library (2026-12-06):** series-first publication
   Library with cover grid/list, physical + virtual + legacy publications,
   source/exceptions/settings tabs, per-series volume/chapter mode and one

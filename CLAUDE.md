@@ -22,7 +22,9 @@ page per panel.
   Tested with actual CWA automatic metadata fetching and a deterministic
   provider; first import confirms without recovery, while wrong series/index,
   missing identifiers, checksum conflicts and duplicate logical records are
-  blocked. See `docs/release-0.1.0-rc.16.md`.
+  blocked. Published as `v0.1.0-rc.16` (GHCR digest
+  `sha256:78e87c4cf24636d7f5564f292b255c70cab6d9a1a7be8da97c3cfce07c7c058d`).
+  See `docs/release-0.1.0-rc.16.md`.
 - **RC15 unified publication Library (2026-12-06):** Library is now the
   primary series-first publication interface (cover grid plus compact list),
   with Publications, Source archives, Exceptions and Series settings per

@@ -1,7 +1,15 @@
 # PanelForge v0.1.0-rc.16 — CWA shared identity validation
 
-Project version: `0.1.0rc16`. Status: **release candidate prepared; acceptance
-complete, publication pending.**
+Project version: `0.1.0rc16`. Status: **published as a GitHub pre-release and
+public GHCR image.**
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.16` |
+| Source commit | `169b461` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.16` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Published digest | `sha256:78e87c4cf24636d7f5564f292b255c70cab6d9a1a7be8da97c3cfce07c7c058d` |
 
 This is a small corrective release for the CWA adapter shipped with RC15. It
 does not change detection, KFX/KDF structure, Guided View geometry, UI scope or
