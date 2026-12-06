@@ -120,6 +120,8 @@ def merge_metadata(
     assign("series", (overrides.get("series"), "override"),
            (local.series, "comicinfo"), (file_info.series, "filename"),
            (provider.series if provider else "", "provider"), (defaults.get("series"), "default"))
+    assign("edition", (overrides.get("edition"), "override"),
+           (provider.edition if provider else "", "provider"))
     assign("volume", (overrides.get("volume"), "override"),
            (local.volume, "comicinfo"), (file_info.volume, "filename"),
            (provider.volume if provider else "", "provider"))

@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..cbz import open_archive
+from ..cbz import ComicInfo, open_archive
 from ..detection.framing import frame_panel_set, geometry_margin, text_boxes_from_report
 from ..detection.kumiko import KUMIKO_VERSION, KumikoDetector
 from ..detection.review import apply_review_severities, reconcile_after_framing
@@ -24,7 +24,7 @@ from ..metadata.cache import MetadataCache
 from ..metadata.config import MetadataConfig
 from ..metadata.cover import extract_cover
 from ..metadata.enrich import resolve_metadata
-from ..metadata.filenames import parse_filename
+from ..metadata.filenames import FilenameInfo, parse_filename, parse_volume
 from ..metadata.model import BookMetadata
 from ..metadata.opf import build_opf
 from ..models import PanelSet
@@ -54,6 +54,21 @@ class JobCancelled(Exception):
 
 class SourceChanged(Exception):
     pass
+
+
+class _VirtualArchive:
+    """Minimal archive view for the shared metadata resolution pipeline."""
+
+    comicinfo = ComicInfo()
+    comicinfo_sha256 = None
+    comicinfo_xml = None
+
+    def __init__(self, page_count: int) -> None:
+        self.page_count = page_count
+
+    @staticmethod
+    def cover_index() -> int:
+        return 0
 
 
 def _sha256(path: Path) -> str:
@@ -91,19 +106,16 @@ def _detector_identity(settings: ServiceSettings) -> str:
     return KUMIKO_VERSION
 
 
-def _resolve_book_metadata(settings: ServiceSettings, db, book: dict[str, Any],
-                            archive, source: Path):
-    relative = Path(book["relative_path"])
-    parsed = parse_filename(
-        relative.stem, relative.parent.name,
-        parent_parent=relative.parent.parent.name,
-    )
+def _resolve_metadata_core(
+    settings: ServiceSettings, db, book: dict[str, Any], archive, parsed: FilenameInfo,
+    *, parent: str, parent_parent: str, overrides: dict[str, Any],
+) -> tuple[BookMetadata, list[str]]:
     existing = None
     try:
         existing = db.get_book_metadata(int(book["id"]))
     except Exception:
         existing = None
-    overrides: dict[str, Any] = {}
+    base_overrides = dict(overrides)
     if existing:
         ids = {
             key: str(value)
@@ -111,31 +123,128 @@ def _resolve_book_metadata(settings: ServiceSettings, db, book: dict[str, Any],
             if value
         }
         if ids:
-            overrides["identifiers"] = ids
+            base_overrides.setdefault("identifiers", ids)
     try:
         cache = MetadataCache(settings.metadata_cache_path)
         resolution = resolve_metadata(
-            archive, parsed, parent=relative.parent.name,
-            parent_parent=relative.parent.parent.name,
-            overrides=overrides,
-            config=settings.metadata, cache=cache,
+            archive, parsed, parent=parent, parent_parent=parent_parent,
+            overrides=base_overrides, config=settings.metadata, cache=cache,
         )
         return resolution.metadata, resolution.warnings
     except Exception as exc:
         # Metadata is optional; never fail a conversion because a provider
         # cache or optional public service is unavailable.
         local = resolve_metadata(
-            archive, parsed, parent=relative.parent.name,
-            parent_parent=relative.parent.parent.name,
-            overrides=overrides,
-            config=MetadataConfig(enabled=False),
+            archive, parsed, parent=parent, parent_parent=parent_parent,
+            overrides=base_overrides, config=MetadataConfig(enabled=False),
             cache=None,
         )
         return local.metadata, [f"metadata enrichment skipped: {exc}"] + local.warnings
 
 
+def _resolve_book_metadata(settings: ServiceSettings, db, book: dict[str, Any],
+                            archive, source: Path):
+    relative = Path(book["relative_path"])
+    parsed = parse_filename(
+        relative.stem, relative.parent.name,
+        parent_parent=relative.parent.parent.name,
+    )
+    return _resolve_metadata_core(
+        settings, db, book, archive, parsed,
+        parent=relative.parent.name,
+        parent_parent=relative.parent.parent.name,
+        overrides={},
+    )
+
+
+def _resolve_virtual_metadata(
+    settings: ServiceSettings, db, book: dict[str, Any], page_count: int
+) -> tuple[BookMetadata, list[str]]:
+    """Resolve volume-level metadata through the shared physical-book pipeline."""
+    logical = db.get_logical_book(int(book["id"])) or {}
+    try:
+        plan = json.loads(logical.get("plan_json") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        plan = {}
+    relative = Path(book["relative_path"])
+    series = str(plan.get("series") or book.get("series") or "")
+    volume = str(plan.get("volume") or book.get("volume") or "")
+    chapter = str(plan.get("chapter") or "")
+    chapter_kind = str(plan.get("chapter_kind") or "none")
+    title = str(plan.get("title") or book.get("title") or relative.stem)
+    edition = str(plan.get("edition") or logical.get("edition") or "")
+    language = str(plan.get("language") or logical.get("language") or "")
+    volume_sort = parse_volume(volume)
+    chapter_sort = parse_volume(chapter) if chapter_kind not in {"special", "range"} else None
+    parsed = FilenameInfo(
+        series=series, title=title, volume=volume, volume_sort=volume_sort,
+        chapter=chapter, chapter_sort=chapter_sort,
+        chapter_kind=chapter_kind, special=chapter_kind in {"special", "range"},
+    )
+    overrides: dict[str, Any] = {
+        "title": title,
+        "series": series,
+        "volume": volume,
+        "chapter": chapter,
+        "chapter_kind": chapter_kind,
+    }
+    if edition:
+        overrides["edition"] = edition
+    if language:
+        overrides["language"] = language
+    if volume_sort is not None:
+        overrides["volume_sort"] = volume_sort
+    if chapter_sort is not None:
+        overrides["chapter_sort"] = chapter_sort
+    return _resolve_metadata_core(
+        settings, db, book, _VirtualArchive(page_count), parsed,
+        parent=relative.parent.name,
+        parent_parent=relative.parent.parent.name,
+        overrides=overrides,
+    )
+
+
 def _framing_margin(settings: ServiceSettings) -> float:
     return geometry_margin(settings.framing)
+
+
+def _handoff_to_cwa(settings: ServiceSettings, db: Database, book: dict[str, Any],
+                    publication: Publication, *, opf_bytes: bytes,
+                    cover_bytes: bytes, cover_extension: str,
+                    metadata: BookMetadata, job_id: int) -> None:
+    """Submit only a committed, validated publication, with traceable events."""
+    if not settings.cwa.enabled or not publication.output_relpath:
+        return
+    if not publication.output_path.is_file() or not publication.output_sha256:
+        db.log_event(
+            "error", "cwa_not_eligible",
+            "CWA handoff skipped: no committed validated output",
+            book_id=book["id"], job_id=job_id,
+        )
+        return
+    try:
+        result = cwa.submit_book(
+            settings, db, book=book, kfx=publication.output_path,
+            opf_bytes=opf_bytes, cover_bytes=cover_bytes,
+            cover_extension=cover_extension, metadata=metadata,
+        )
+        status = str((result or {}).get("status") or "pending")
+        db.log_event(
+            "info", "cwa_handoff", f"CWA handoff {status}",
+            book_id=book["id"], job_id=job_id,
+        )
+    except Exception as exc:
+        log.warning("CWA handoff failed for book %s: %s", book["id"], exc)
+        try:
+            cwa.record_failure(
+                settings, db, book=book, kfx=publication.output_path, error=str(exc),
+            )
+        except Exception:
+            log.exception("could not record CWA handoff failure")
+        db.log_event(
+            "error", "cwa_handoff_failed", "CWA handoff failed",
+            book_id=book["id"], job_id=job_id,
+        )
 
 
 def _source_path(settings: ServiceSettings, book: dict[str, Any]) -> Path:
@@ -251,6 +360,42 @@ def _virtual_sources(settings: ServiceSettings, db: Database, book: dict[str, An
     return archives, pages, source_rows, composite, total_size
 
 
+def _virtual_cached_book_panels(
+    settings: ServiceSettings, db: Database, book: dict[str, Any],
+    source_sha: str, page_count: int, *, force: bool,
+) -> tuple[PanelSet | None, dict[str, Any] | None, list[str], str | None, str]:
+    """Validate the virtual book's own cache, independent of framing/metadata."""
+    if force:
+        return None, None, [], None, "forced redetection"
+    rel = metadata_relpath(
+        db, library_id=book["library_id"], relative_path=book["relative_path"],
+        sha256=source_sha, book_id=book["id"],
+    )
+    meta_dir = safe_join(settings.metadata_dir, rel)
+    manifest = read_manifest(meta_dir)
+    if not manifest or not (meta_dir / "panels.json").is_file():
+        return None, None, [], None, "no virtual detection cache"
+    if manifest.get("source_sha256") != source_sha:
+        return None, None, [], None, "ordered source membership or composite checksum changed"
+    try:
+        cached_pages = int(manifest.get("page_count") or 0)
+    except (TypeError, ValueError):
+        cached_pages = 0
+    if cached_pages != page_count:
+        return None, None, [], None, "page count/order changed"
+    expected_detector = _detector_identity(settings)
+    if manifest.get("detector_version") != expected_detector:
+        return None, None, [], None, "detector identity/configuration changed"
+    panel_set, report, warnings, version = _cached_panels(
+        settings, db, book, source_sha, force=False
+    )
+    if panel_set is None:
+        return None, None, [], None, "cached virtual panels are unreadable"
+    if len(panel_set.pages) != page_count:
+        return None, None, [], None, "cached virtual page count differs from sources"
+    return panel_set, report, warnings, version, ""
+
+
 def _cached_virtual_panels(settings: ServiceSettings, db: Database, sources: list[dict[str, Any]],
                            *, force: bool
                            ) -> tuple[PanelSet | None, dict[int, list[dict[str, Any]]], str | None]:
@@ -292,21 +437,21 @@ def _process_virtual_job(settings: ServiceSettings, db: Database, job: dict[str,
     archives, pages, sources, source_sha, source_size = _virtual_sources(settings, db, book)
     if not pages:
         raise InputError("virtual volume contains no pages")
-    metadata_data = db.get_book_metadata(int(book["id"])) or {}
-    metadata = BookMetadata.from_dict(metadata_data)
-    if not metadata.series:
-        metadata.series = str(book.get("series") or "")
-    if not metadata.title:
-        metadata.title = str(book.get("title") or book["relative_path"])
-        metadata.display_title = metadata.display_title or metadata.title
-    force = str(job.get("action") or "convert") in {"redetect", "rebuild"}
-    cached, cached_boxes, cached_detector = _cached_virtual_panels(
-        settings, db, sources, force=force
+    metadata, metadata_warnings = _resolve_virtual_metadata(
+        settings, db, book, len(pages)
     )
+    db.upsert_book_metadata(int(book["id"]), metadata.to_dict())
+    force = str(job.get("action") or "convert") in {"redetect", "rebuild"}
+    cached, cached_report, cache_warnings, cached_detector, cache_reason = (
+        _virtual_cached_book_panels(
+            settings, db, book, source_sha, len(pages), force=force,
+        )
+    )
+    cached_boxes: dict[int, list[dict[str, Any]]] = {}
     if cached is not None:
         panel_set = cached
         detector_version = cached_detector or "virtual-cached"
-        report = {
+        report = cached_report or {
             "schema": "panelforge.detection-report",
             "version": 1,
             "source_sha256": source_sha,
@@ -314,16 +459,42 @@ def _process_virtual_job(settings: ServiceSettings, db: Database, job: dict[str,
             "pages": len(pages),
             "panels": panel_set.panel_count(),
             "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
-            "stats": {"cached": True},
+            "stats": {"cached": True, "cache": "virtual"},
         }
-        warnings = ["assembled from cached chapter detection"]
+        report = dict(report)
+        report["stats"] = {**dict(report.get("stats") or {}), "cached": True,
+                           "cache": "virtual"}
+        boxes = text_boxes_from_report(report)
+        cached_boxes = {index: values for index, values in boxes.items()}
+        warnings = list(cache_warnings) + ["reused cached virtual-volume detection"]
     else:
-        db.set_stage(job_id, "detecting", progress=0.15, message="detecting virtual volume")
-        panel_set, report, warnings = _detect(
-            settings, book, pages, book["direction"],
+        cached, cached_boxes, cached_detector = _cached_virtual_panels(
+            settings, db, sources, force=force
         )
-        detector_version = _detector_identity(settings)
-        cached_boxes = {}
+        if cached is not None:
+            panel_set = cached
+            detector_version = cached_detector or "virtual-chapter-cached"
+            report = {
+                "schema": "panelforge.detection-report",
+                "version": 1,
+                "source_sha256": source_sha,
+                "direction": book["direction"],
+                "pages": len(pages),
+                "panels": panel_set.panel_count(),
+                "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
+                "stats": {"cached": True, "cache": "chapters"},
+            }
+            warnings = [f"virtual cache unavailable: {cache_reason}",
+                        "assembled from cached chapter detection"]
+        else:
+            db.set_stage(job_id, "detecting", progress=0.15, message="detecting virtual volume")
+            panel_set, report, warnings = _detect(
+                settings, book, pages, book["direction"],
+            )
+            detector_version = _detector_identity(settings)
+            cached_boxes = {}
+            warnings.insert(0, f"virtual cache unavailable: {cache_reason}")
+    warnings.extend(metadata_warnings)
     panel_set.book.update({
         "title": metadata.display_title or metadata.title,
         "author": metadata.author,
@@ -370,6 +541,7 @@ def _process_virtual_job(settings: ServiceSettings, db: Database, job: dict[str,
         "review_pages": [p.index + 1 for p in panel_set.pages if p.review_required],
         "review_policy": db.effective_review_policy(book, settings.review_policy),
         "metadata_source": metadata.metadata_source,
+        "external_ids": metadata.external_ids.to_dict(),
         "virtual_sources": [
             {"path": source["relative_path"], "sha256": source["sha256"],
              "page_start": source["page_start"], "page_end": source["page_end"]}
@@ -391,6 +563,11 @@ def _process_virtual_job(settings: ServiceSettings, db: Database, job: dict[str,
     validation = validate_kfx(kfx_path, panel_set)
     if not validation.ok:
         raise RuntimeError("KFX validation failed: " + "; ".join(validation.errors))
+    db.log_event(
+        "info", "detection_complete",
+        f"detection complete: {panel_set.panel_count()} panels, {len(pages)} pages",
+        book_id=book["id"], job_id=job_id,
+    )
     first_archive = archives[0]
     cover_sidecar = extract_cover(first_archive, min(cover_index, len(pages) - 1))
     cover_filename = Path(book["relative_path"]).with_suffix("").name + f".cover.{cover_sidecar.extension}"
@@ -412,23 +589,11 @@ def _process_virtual_job(settings: ServiceSettings, db: Database, job: dict[str,
         metadata_source=metadata.metadata_source,
         external_ids=metadata.external_ids.to_dict(),
     )
-    if publish_output and settings.cwa.enabled:
-        try:
-            cwa.submit_book(
-                settings, db, book=book, kfx=publication.output_path,
-                opf_bytes=opf_bytes, cover_bytes=cover_sidecar.data,
-                cover_extension=cover_sidecar.extension, metadata=metadata,
-            )
-        except Exception as exc:
-            log.warning("CWA handoff failed for virtual book %s: %s", book["id"], exc)
-            try:
-                cwa.record_failure(
-                    settings, db, book=book, kfx=publication.output_path, error=str(exc),
-                )
-            except Exception:
-                log.exception("could not record CWA handoff failure")
-    db.log_event("info", "completed", f"published virtual {publication.output_relpath}",
-                 book_id=book["id"], job_id=job_id)
+    _handoff_to_cwa(
+        settings, db, book, publication, opf_bytes=opf_bytes,
+        cover_bytes=cover_sidecar.data, cover_extension=cover_sidecar.extension,
+        metadata=metadata, job_id=job_id,
+    )
     shutil.rmtree(workdir, ignore_errors=True)
     return {
         "job": job_id, "book_id": book["id"],
@@ -678,6 +843,11 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
         validation = validate_kfx(kfx_path, panel_set)
         if not validation.ok:
             raise RuntimeError("KFX validation failed: " + "; ".join(validation.errors))
+        db.log_event(
+            "info", "detection_complete",
+            f"detection complete: {panel_set.panel_count()} panels, {len(pages)} pages",
+            book_id=book["id"], job_id=job_id,
+        )
 
         cover_sidecar = extract_cover(archive, cover_index)
         cover_filename = (
@@ -727,26 +897,10 @@ def _process_job(settings: ServiceSettings, db: Database, job: dict[str, Any]) -
             metadata_source=metadata.metadata_source,
             external_ids=metadata.external_ids.to_dict(),
         )
-        if publish_output and settings.cwa.enabled:
-            try:
-                cwa.submit_book(
-                    settings, db, book=book, kfx=publication.output_path,
-                    opf_bytes=opf_bytes, cover_bytes=cover_sidecar.data,
-                    cover_extension=cover_sidecar.extension, metadata=metadata,
-                )
-            except Exception as exc:
-                log.warning("CWA handoff failed for book %s: %s", book["id"], exc)
-                try:
-                    cwa.record_failure(
-                        settings, db, book=book, kfx=publication.output_path,
-                        error=str(exc),
-                    )
-                except Exception:
-                    log.exception("could not record CWA handoff failure")
-        db.log_event(
-            "info", "completed",
-            f"published {publication.output_relpath}",
-            book_id=book["id"], job_id=job_id,
+        _handoff_to_cwa(
+            settings, db, book, publication, opf_bytes=opf_bytes,
+            cover_bytes=cover_sidecar.data, cover_extension=cover_sidecar.extension,
+            metadata=metadata, job_id=job_id,
         )
         shutil.rmtree(workdir, ignore_errors=True)
         return {

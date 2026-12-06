@@ -206,7 +206,15 @@ def _calibredb_books() -> list[dict]:
     text = result.stdout.strip()
     if not text:
         return []
-    data = json.loads(text)
+    # Calibre may print upgrade/warning text around the JSON. Decode from the
+    # first JSON array and ignore any trailing status lines.
+    start = text.find("[")
+    if start < 0:
+        raise RuntimeError("calibredb list returned no JSON array")
+    try:
+        data, _end = json.JSONDecoder().raw_decode(text[start:])
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"calibredb list returned invalid JSON: {exc}") from exc
     return [x for x in data if isinstance(x, dict)] if isinstance(data, list) else []
 
 

@@ -4,6 +4,15 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC13 virtual publication fixes (2026-12-05):** virtual volume metadata uses
+  the shared physical pipeline and planner volume identity; OPF author,
+  language, series index, edition, provider IDs, logical ID and cover are
+  correct. The virtual book's own detection cache is validated by ordered
+  composite checksum/page/detector identity and reused across metadata, framing
+  and review-policy changes. Blocked publication no longer reports success or
+  submits to CWA. Verified end-to-end against official CWA v4.0.8/Calibre 9.1.0.
+  See decision 0022 and `docs/release-0.1.0-rc.13.md`.
+
 - **RC12 canonical planning (2026-12-05):** exact canonical volume/chapter
   identities, Mangarr membership/status validation (including HxH 38), safe
   full/split overlap resolution, series aliases/verified IDs and planner

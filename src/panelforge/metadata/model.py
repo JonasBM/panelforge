@@ -63,6 +63,7 @@ class BookMetadata:
     title: str = ""
     display_title: str = ""
     series: str = ""
+    edition: str = ""
     volume: str = ""
     volume_sort: float | None = None
     chapter: str = ""
@@ -104,6 +105,7 @@ class BookMetadata:
             "fields": {
                 "title": {"value": self.title, "source": self.provenance.get("title", "empty")},
                 "series": {"value": self.series, "source": self.provenance.get("series", "empty")},
+                "edition": {"value": self.edition, "source": self.provenance.get("edition", "empty")},
                 "volume": {"value": self.volume, "source": self.provenance.get("volume", "empty")},
                 "chapter": {"value": self.chapter, "source": self.provenance.get("chapter", "empty")},
                 "authors": {"value": list(self.authors), "source": self.provenance.get("authors", "empty")},
@@ -154,6 +156,7 @@ class BookMetadata:
             title=str(value("title", "")),
             display_title=str(data.get("display_title") or value("title", "")),
             series=str(value("series", "")),
+            edition=str(value("edition", "")),
             volume=str(value("volume", "")),
             chapter=str(value("chapter", "")),
             volume_sort=data.get("volume_sort"),

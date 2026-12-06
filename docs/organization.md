@@ -72,14 +72,27 @@ scanning.
 The planner creates a `books` row with `source_kind=virtual` and a
 `.pfvirtual` relative path, plus ordered `book_sources`. The worker:
 
-- verifies every source archive SHA-256 and page order;
-- reuses each chapter's valid cached panel set and offsets page/panel ids;
-- falls back to detection over the concatenated pages only when any chapter
-  cache is unavailable;
+- verifies every source archive SHA-256 and page order/composite checksum;
+- resolves volume-level metadata through the same `resolve_metadata` pipeline
+  used by physical volumes, seeded by the planner's canonical title, series,
+  volume, edition and language; chapter-level metadata cannot override that
+  identity; provider author/language/IDs are added when available;
+- reuses the virtual book's own cached detection when its composite checksum,
+  page count/order and detector identity match, even if metadata or
+  export-only framing settings changed;
+- applies manual overrides to the cached virtual panels;
+- falls back to assembled chapter caches when the virtual cache is absent or
+  invalid, and detects only when neither cache is valid; the invalid-cache
+  reason is reported in warnings/report;
 - preserves source page bytes, RTL/LTR direction, framing and the existing KFX
   exporter;
 - publishes one KFX/OPF/cover under `/panelforge/Books` with source provenance
   in the manifest/report.
+
+Review-blocked publications store detection and metadata but no output path or
+checksum, emit `review_blocked` instead of `published`, and never hand off to
+CWA. Only a committed, validated output is eligible for CWA; handoff outcomes
+are recorded as events.
 
 No intermediate CBZ is written. The source archives remain read-only.
 

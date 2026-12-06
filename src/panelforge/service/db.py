@@ -1528,8 +1528,16 @@ class Database:
                             "finished_at=?, updated_at=? WHERE id=?",
                             (state, now, now, job_id),
                         )
-            self._event(conn, book_id, event_job_id, "info", state,
-                        f"publication reconciled: {output_relpath}")
+            if state == "needs_review":
+                self._event(
+                    conn, book_id, event_job_id, "warning", "review_blocked",
+                    "detection saved; publication blocked pending review",
+                )
+            else:
+                self._event(
+                    conn, book_id, event_job_id, "info", "published",
+                    f"published {output_relpath}",
+                )
 
     def mark_output_missing(self, book_id: int, reason: str) -> None:
         now = utcnow()

@@ -14,6 +14,19 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC13 virtual publication fixes (2026-12-05):** virtual volumes now use the
+  shared physical metadata pipeline with planner volume identity (title,
+  series, volume, edition, language) and provider enrichment; OPF includes
+  author/language/series index/edition/IDs/logical ID/cover. The virtual book's
+  own detection cache is validated by ordered composite checksum, page count
+  and detector identity, and survives metadata/framing/review-policy changes;
+  chapter caches and detection are fallbacks. Review-blocked publication emits
+  `review_blocked`, no output path/checksum and no CWA handoff; only committed
+  validated output is eligible. The CWA adapter tolerates surrounding Calibre
+  CLI output when reading library JSON. Verified against official CWA
+  v4.0.8/Calibre 9.1.0. See decision 0022 and
+  `docs/release-0.1.0-rc.13.md`.
+
 - **RC12 canonical planning (2026-12-05):** numeric volume/chapter identities
   use exact decimal canonicalization while display strings remain separate.
   Planner grouping, suppression, sorting and logical IDs are canonical, so

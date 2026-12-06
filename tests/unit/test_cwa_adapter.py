@@ -63,3 +63,14 @@ def test_adapter_detects_multiple_logical_records():
     ]
     _, ids, _ = adapter._matches(_request(), books)
     assert [book["id"] for book in ids] == [1, 2]
+
+
+def test_calibredb_json_tolerates_surrounding_status_text(monkeypatch):
+    adapter = _adapter()
+
+    class Result:
+        stdout = "[]\ncalibre upgrade notice\n"
+        stderr = ""
+
+    monkeypatch.setattr(adapter.subprocess, "run", lambda *a, **k: Result())
+    assert adapter._calibredb_books() == []

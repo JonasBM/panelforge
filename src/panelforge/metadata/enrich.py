@@ -59,7 +59,7 @@ def _provider_from_mangarr(detail: dict[str, Any], match: MatchInfo) -> BookMeta
 def _merge_provider(base: BookMetadata, extra: BookMetadata) -> BookMetadata:
     """Fill only missing provider fields; never override local values."""
     result = BookMetadata.from_dict(base.to_dict())
-    for field in ("title", "series", "publisher", "language", "description"):
+    for field in ("title", "series", "edition", "publisher", "language", "description"):
         if not getattr(result, field) and getattr(extra, field):
             setattr(result, field, getattr(extra, field))
     if not result.authors and extra.authors:

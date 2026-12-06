@@ -72,6 +72,15 @@ def build_opf(
         ).text = _clean(str(value))
     if metadata.series:
         ET.SubElement(md, f"{{{_OPF_NS}}}meta", {"name": "calibre:series", "content": _clean(metadata.series)})
+    if metadata.edition:
+        ET.SubElement(
+            md, f"{{{_DC_NS}}}identifier",
+            {f"{{{_OPF_NS}}}scheme": "PANELFORGE-EDITION"},
+        ).text = _clean(metadata.edition)
+        ET.SubElement(
+            md, f"{{{_OPF_NS}}}meta",
+            {"name": "panelforge:edition", "content": _clean(metadata.edition)},
+        )
     series_index = metadata.volume_sort
     if series_index is None and metadata.chapter_kind not in {"special", "range"}:
         series_index = metadata.chapter_sort
