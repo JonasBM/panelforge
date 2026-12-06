@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -56,6 +57,19 @@ log = logging.getLogger("panelforge.api")
 WEB_DIR = Path(__file__).resolve().parent
 TEMPLATE_DIR = WEB_DIR / "templates"
 STATIC_DIR = WEB_DIR / "static"
+
+
+def _static_version() -> str:
+    digest = hashlib.sha256()
+    for name in ("style.css", "ui.js", "editor.js", "favicon.png", "panelforge-icon.png"):
+        path = STATIC_DIR / name
+        if path.is_file():
+            digest.update(name.encode("utf-8"))
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+ASSET_VERSION = _static_version()
 
 
 class _DynamicSessionMiddleware(SessionMiddleware):
@@ -377,6 +391,7 @@ def create_app(
             "settings": ctx.settings,
             "active": active,
             "version": __version__,
+            "asset_version": ASSET_VERSION,
             "auth_required": bool(auth.admin_exists or auth.setup_required),
             "session_user": session_user,
             "csrf_token": _csrf_token(request),
@@ -1241,8 +1256,7 @@ def create_app(
     def ui_library(request: Request, library: str | None = None,
                    state: str = "all", q: str | None = None,
                    sort: str = "series", page: int = 1,
-                   per_page: int = 25, series: str | None = None,
-                   view: str = "grid") -> HTMLResponse:
+                   per_page: int = 25, series: str | None = None) -> HTMLResponse:
         if series:
             library_id = library or (db.list_libraries()[0]["id"] if db.list_libraries() else "")
             return RedirectResponse(
@@ -1268,14 +1282,27 @@ def create_app(
             rows = [row for row in rows if row["exceptions"]]
         elif state == "delivered":
             rows = [row for row in rows if row["delivered"]]
+        elif state == "converted":
+            rows = [row for row in rows if row["converted"]]
         elif state == "chapter_first":
             rows = [row for row in rows if row["mode"] == "chapter"]
+        sort_keys = {
+            "series", "publications", "ready", "blocked", "converted",
+            "delivered", "mode",
+        }
+        sort = sort if sort in sort_keys else "series"
         if sort == "publications":
             rows.sort(key=lambda row: (-row["publications"], row["series"].casefold()))
         elif sort == "ready":
             rows.sort(key=lambda row: (-row["ready"], row["series"].casefold()))
-        elif sort == "exceptions":
-            rows.sort(key=lambda row: (-row["exceptions"], row["series"].casefold()))
+        elif sort == "blocked":
+            rows.sort(key=lambda row: (-row["blocked"], row["series"].casefold()))
+        elif sort == "converted":
+            rows.sort(key=lambda row: (-row["converted"], row["series"].casefold()))
+        elif sort == "delivered":
+            rows.sort(key=lambda row: (-row["delivered"], row["series"].casefold()))
+        elif sort == "mode":
+            rows.sort(key=lambda row: (row["mode"], row["series"].casefold()))
         else:
             rows.sort(key=lambda row: (row["series"].casefold(), row["library_id"]))
         per_page = max(5, min(per_page, 100))
@@ -1283,9 +1310,12 @@ def create_app(
         page = max(1, min(page, pages))
         offset = (page - 1) * per_page
         shown = rows[offset:offset + per_page]
-        view = view if view in {"grid", "list"} else "grid"
         query = {"library": library, "state": state, "q": q, "sort": sort,
-                 "per_page": per_page, "view": view}
+                 "per_page": per_page}
+        sort_urls = {
+            key: page_url("/library", {**query, "sort": key}, 1)
+            for key in sort_keys
+        }
         return render(
             request, "library.html", "library",
             series_rows=shown, total=len(rows), total_unfiltered=total_before,
@@ -1293,9 +1323,8 @@ def create_app(
             prev_url=page_url("/library", query, page - 1) if page > 1 else "",
             next_url=page_url("/library", query, page + 1) if page < pages else "",
             libraries=db.list_libraries(), library=library or "",
-            state=state, q=q or "", sort=sort, view=view,
-            grid_url=page_url("/library", {**query, "view": "grid"}, page),
-            list_url=page_url("/library", {**query, "view": "list"}, page),
+            state=state, q=q or "", sort=sort,
+            sort_urls=sort_urls,
             current_url=str(request.url),
             cwa_counts=db.cwa_counts(),
             cwa_status=cwa_service.status(ctx.settings, db),

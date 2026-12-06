@@ -112,7 +112,7 @@ docker run -d --name panelforge \
 ```
 
 `latest` follows the latest tested release. Pin a version-specific tag such as
-`v0.1.0-rc.16` for reproducible deployments and rollback. Open `http://host:8080`.
+`v0.1.0-rc.17` for reproducible deployments and rollback. Open `http://host:8080`.
 The first run is discovery-only; set automation in
 Settings. Detector, inference, review, metadata, CWA and session policy are
 application settings saved in `/config`, not container environment defaults.

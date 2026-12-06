@@ -42,6 +42,20 @@
     ask(button.dataset.confirm, null, button);
   }, true);
 
+  document.querySelectorAll("tr[data-href]").forEach((row) => {
+    const go = () => { window.location.href = row.dataset.href; };
+    row.addEventListener("click", (event) => {
+      if (event.target.closest("a, button, input, select, textarea")) return;
+      go();
+    });
+    row.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.target.closest("a, button, input, select, textarea")) {
+        event.preventDefault();
+        go();
+      }
+    });
+  });
+
   const bulk = document.getElementById("series-bulk");
   const selectionCount = document.querySelector("[data-selection-count]");
   if (bulk && selectionCount) {

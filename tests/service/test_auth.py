@@ -261,3 +261,29 @@ def test_password_policy_applies_to_local_reset(env):
         raise AssertionError("weak reset password was accepted")
     auth.reset_password("this is a long password")
     assert auth.verify_password("admin", "this is a long password")
+
+
+def test_static_assets_are_content_versioned(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from panelforge.service.api import create_app
+    from panelforge.service.db import Database
+    from panelforge.service.settings import LibraryConfig, ServiceSettings
+
+    root = tmp_path / "versioned"
+    for name in ("config", "books", "metadata", "work", "library"):
+        (root / name).mkdir(parents=True)
+    settings = ServiceSettings(
+        config_dir=root / "config", output_dir=root / "books",
+        metadata_dir=root / "metadata", work_dir=root / "work",
+        libraries=[LibraryConfig("manga", root / "library", "rtl", "manual")],
+    )
+    settings.save()
+    db = Database(settings.db_path)
+    db.migrate()
+    db.sync_libraries(settings.libraries)
+    with TestClient(create_app(settings, start_services=False)) as client:
+        text = client.get("/login").text
+    assert "style.css?v=" in text
+    assert "ui.js?v=" not in text  # auth pages do not load the app shell JS
+    assert "style.css" in text and "?v=" in text

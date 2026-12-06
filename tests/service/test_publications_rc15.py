@@ -337,12 +337,12 @@ def test_publication_action_hierarchy_and_cache_only_provider(env):
         assert blocked.text.index(">Review pages<") < blocked.text.index(">Download KFX<")
 
 
-def test_series_publications_sort_numerically_and_use_placeholder(env):
+def test_series_publications_sort_numerically_without_series_covers(env):
     _book(env, "Numeric/Numeric - Vol. 10.cbz", "Numeric", volume="10")
     _book(env, "Numeric/Numeric - Vol. 2.cbz", "Numeric", volume="2")
     projection = build_projection(env.settings, env.db, cache_only=True)
     row = next(row for row in projection.series_rows if row["series"] == "Numeric")
-    assert row["cover_url"] == ""
+    assert "cover_url" not in row
     with TestClient(create_app(env.settings, start_services=False)) as client:
         login(client, env.settings)
         page = client.get("/library/series/manga/Numeric")

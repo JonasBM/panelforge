@@ -12,7 +12,8 @@
 <div class="pub-header">
   <div class="pub-cover">
     {% if publication.cover_url and artifacts.cover %}
-      <img src="{{ publication.cover_url }}" alt="Cover of {{ publication.title }}">
+      <img src="{{ publication.cover_url }}" alt="Cover of {{ publication.title }}"
+           width="130" height="195">
     {% else %}
       <div class="cover-placeholder" aria-hidden="true">{{ publication.series[:1]|upper }}</div>
     {% endif %}

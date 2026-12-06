@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}PanelForge{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <link rel="icon" type="image/png" href="/static/favicon.png">
+  <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
+  <link rel="icon" type="image/png" href="/static/favicon.png?v={{ asset_version }}">
 </head>
 <body class="auth-body">
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="auth-brand">
-  <a class="brand" href="/"><img class="brand-logo" src="/static/panelforge-icon.png" alt="">PanelForge</a>
+  <a class="brand" href="/"><img class="brand-logo" src="/static/panelforge-icon.png?v={{ asset_version }}" alt="">PanelForge</a>
   <span class="muted small">native Kindle KFX Guided View</span>
 </header>
 <main id="main" class="auth-main">

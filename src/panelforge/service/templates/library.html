@@ -6,7 +6,7 @@
   <div>
     <p class="eyebrow">Library</p>
     <h1>Series</h1>
-    <p class="muted">A publication library: physical volumes, virtual volumes and source archives share one catalog.</p>
+    <p class="muted">Publication organization and readiness by series.</p>
   </div>
   <div class="actions">
     <a class="button" href="/library?state=exceptions">Coverage exceptions</a>
@@ -19,12 +19,11 @@
   <span><strong>{{ publication_counts.ready }}</strong> ready</span>
   <span><strong>{{ publication_counts.review }}</strong> review required</span>
   <span><strong>{{ cwa_counts.confirmed }}</strong> delivered</span>
-  {% if cwa_status.enabled %}<a href="/activity?tab=deliveries">Delivery status</a>{% endif %}
+  <a href="/activity?tab=deliveries">Delivery status</a>
 </div>
 
 <details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="/library" role="search">
-  <input type="hidden" name="view" value="{{ view }}">
   <label>Library
     <select name="library">
       <option value="">All libraries</option>
@@ -33,18 +32,20 @@
   </label>
   <label>Status
     <select name="state">
-      {% for value, label in [('all','Any status'),('ready','Ready'),('blocked','Review required'),('exceptions','Exceptions'),('delivered','Delivered'),('chapter_first','Chapter-first')] %}
+      {% for value, label in [('all','Any status'),('ready','Ready'),('blocked','Review required'),('exceptions','Exceptions'),('converted','Converted'),('delivered','Delivered'),('chapter_first','Chapter-first')] %}
       <option value="{{ value }}" {{ 'selected' if state == value else '' }}>{{ label }}</option>
       {% endfor %}
     </select>
   </label>
-  <label class="grow">Search series <input type="search" name="q" value="{{ q }}" placeholder="Series or library"></label>
+  <label class="grow">Search series <input type="search" name="q" value="{{ q }}" placeholder="Series name or library"></label>
   <label>Sort
     <select name="sort">
       <option value="series" {{ 'selected' if sort == 'series' else '' }}>Series</option>
-      <option value="publications" {{ 'selected' if sort == 'publications' else '' }}>Most publications</option>
-      <option value="ready" {{ 'selected' if sort == 'ready' else '' }}>Most ready</option>
-      <option value="exceptions" {{ 'selected' if sort == 'exceptions' else '' }}>Most exceptions</option>
+      <option value="publications" {{ 'selected' if sort == 'publications' else '' }}>Publications</option>
+      <option value="ready" {{ 'selected' if sort == 'ready' else '' }}>Ready</option>
+      <option value="blocked" {{ 'selected' if sort == 'blocked' else '' }}>Blocked</option>
+      <option value="converted" {{ 'selected' if sort == 'converted' else '' }}>Converted</option>
+      <option value="delivered" {{ 'selected' if sort == 'delivered' else '' }}>Delivered</option>
     </select>
   </label>
   <input type="hidden" name="per_page" value="{{ per_page }}">
@@ -53,67 +54,52 @@
 </form>
 </details>
 
-<div class="view-toggle" role="group" aria-label="Library layout">
-  <a href="{{ grid_url }}" class="{{ 'active' if view == 'grid' else '' }}" aria-current="{{ 'page' if view == 'grid' else 'false' }}">Covers</a>
-  <a href="{{ list_url }}" class="{{ 'active' if view == 'list' else '' }}" aria-current="{{ 'page' if view == 'list' else 'false' }}">List</a>
-</div>
-
 {% if series_rows %}
-{% if view == 'grid' %}
-<div class="series-grid">
-  {% for row in series_rows %}
-  <a class="series-card" href="/library/series/{{ row.library_id|urlencode }}/{{ row.series|urlencode }}?return_to={{ request.url|urlencode }}">
-    <div class="series-cover">
-      {% if row.cover_url %}
-      <img src="{{ row.cover_url }}" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
-      <div class="cover-placeholder small-cover" hidden aria-hidden="true">{{ row.initial }}</div>
-      {% else %}
-      <div class="cover-placeholder small-cover" aria-hidden="true">{{ row.initial }}</div>
-      {% endif %}
-    </div>
-    <div class="series-card-body">
-      <h2 class="series-title">{{ row.series }}</h2>
-      <p class="muted small">{{ row.library_id }} · {{ row.publications }} publication{{ '' if row.publications == 1 else 's' }}</p>
-      <div class="badge-row">
-        {{ badge('ok', row.ready ~ ' ready') }}
-        {% if row.blocked %}{{ badge('warn', row.blocked ~ ' review') }}{% endif %}
-        {% if row.exceptions %}{{ badge('warn', row.exceptions ~ ' exceptions') }}{% endif %}
-        {% if row.delivered %}{{ badge('ok', row.delivered ~ ' delivered') }}{% endif %}
-      </div>
-    </div>
-  </a>
-  {% endfor %}
-</div>
-{% else %}
 <div class="table-wrap">
 <table class="series-table">
-  <caption class="sr-only">Series and publication readiness</caption>
-  <thead><tr><th scope="col">Series</th><th scope="col">Library</th><th scope="col">Publications</th><th scope="col">Ready</th><th scope="col">Review</th><th scope="col">Delivered</th><th scope="col">Exceptions</th><th scope="col">Plan mode</th></tr></thead>
+  <caption class="sr-only">Series organization and publication counts</caption>
+  <thead><tr>
+    <th scope="col" aria-sort="{{ 'ascending' if sort == 'series' else 'none' }}">
+      <a href="{{ sort_urls.series }}">Series{% if sort == 'series' %} ↑{% endif %}</a>
+    </th>
+    <th scope="col" class="col-mode" aria-sort="{{ 'descending' if sort == 'mode' else 'none' }}">
+      <a href="{{ sort_urls.mode }}">Organization{% if sort == 'mode' %} ↓{% endif %}</a>
+    </th>
+    <th scope="col" class="num" aria-sort="{{ 'descending' if sort == 'publications' else 'none' }}">
+      <a href="{{ sort_urls.publications }}">Publications{% if sort == 'publications' %} ↓{% endif %}</a>
+    </th>
+    <th scope="col" class="num" aria-sort="{{ 'descending' if sort == 'ready' else 'none' }}">
+      <a href="{{ sort_urls.ready }}">Ready{% if sort == 'ready' %} ↓{% endif %}</a>
+    </th>
+    <th scope="col" class="num" aria-sort="{{ 'descending' if sort == 'blocked' else 'none' }}">
+      <a href="{{ sort_urls.blocked }}">Blocked{% if sort == 'blocked' %} ↓{% endif %}</a>
+    </th>
+    <th scope="col" class="num" aria-sort="{{ 'descending' if sort == 'converted' else 'none' }}">
+      <a href="{{ sort_urls.converted }}">Converted{% if sort == 'converted' %} ↓{% endif %}</a>
+    </th>
+    <th scope="col" class="num" aria-sort="{{ 'descending' if sort == 'delivered' else 'none' }}">
+      <a href="{{ sort_urls.delivered }}">Delivered{% if sort == 'delivered' %} ↓{% endif %}</a>
+    </th>
+  </tr></thead>
   <tbody>
   {% for row in series_rows %}
-  <tr>
+  {% set href = '/library/series/' ~ row.library_id|urlencode ~ '/' ~ row.series|urlencode ~ '?return_to=' ~ request.url|urlencode %}
+  <tr class="clickable-row" data-href="{{ href }}" tabindex="0">
     <td>
-      <a class="series-list-link" href="/library/series/{{ row.library_id|urlencode }}/{{ row.series|urlencode }}?return_to={{ request.url|urlencode }}">
-        <span class="series-thumb">
-          {% if row.cover_url %}<img src="{{ row.cover_url }}" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="thumb-placeholder" hidden>{{ row.initial }}</span>
-          {% else %}<span class="thumb-placeholder">{{ row.initial }}</span>{% endif %}
-        </span>
-        <span>{{ row.series }}</span>
-      </a>
+      <a class="strong-link" href="{{ href }}">{{ row.series }}</a>
+      <div class="muted small">{{ row.library_id }}</div>
     </td>
-    <td>{{ row.library_id }}</td>
-    <td>{{ row.publications }}</td>
-    <td>{{ row.ready }}</td>
-    <td>{{ row.blocked }}</td>
-    <td>{{ row.delivered }}</td>
-    <td>{{ row.exceptions }}</td>
-    <td>{{ badge('info' if row.mode == 'chapter' else 'muted', 'chapter-first' if row.mode == 'chapter' else 'volume-first') }}</td>
+    <td class="col-mode">{{ badge('info' if row.mode == 'chapter' else 'muted', 'chapter-first' if row.mode == 'chapter' else 'volume-first') }}</td>
+    <td class="num">{{ row.publications }}</td>
+    <td class="num">{{ row.ready }}</td>
+    <td class="num">{{ row.blocked }}</td>
+    <td class="num">{{ row.converted }}</td>
+    <td class="num">{{ row.delivered }}</td>
   </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-{% endif %}
 {{ pager(prev_url, next_url, page, pages, total, 'series') }}
 {% else %}
 {{ empty('No series match this view', 'Run a scan to discover archives, or clear the filters. Library scanning is read-only.', '/queue', 'Open Queue') }}

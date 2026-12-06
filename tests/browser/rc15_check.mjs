@@ -46,6 +46,32 @@ async function checkPage(context, dir, name, path, fullPage = true) {
   if (widths.doc > widths.inner + 1 || widths.body > widths.inner + 1) {
     failures.push(`${dir} ${path}: document overflow ${widths.doc}/${widths.body} > ${widths.inner}`);
   }
+  const styles = await page.evaluate(() => {
+    const topbar = document.querySelector(".topbar");
+    const toggle = document.querySelector(".nav-toggle");
+    const skip = document.querySelector(".skip-link");
+    return {
+      sheets: document.styleSheets.length,
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      bodyBgImage: getComputedStyle(document.body).backgroundImage,
+      authBody: document.body.classList.contains("auth-body"),
+      topbarBg: topbar ? getComputedStyle(topbar).backgroundColor : "n/a",
+      toggleDisplay: toggle ? getComputedStyle(toggle).display : "n/a",
+      skipTop: skip ? skip.getBoundingClientRect().top : -100,
+    };
+  });
+  if (!styles.sheets
+      || (styles.bodyBg === "rgba(0, 0, 0, 0)"
+          && (!styles.authBody || styles.bodyBgImage === "none"))) {
+    failures.push(`${dir} ${path}: stylesheet did not apply`);
+  }
+  if (styles.topbarBg !== "n/a" && styles.topbarBg !== "rgb(15, 23, 42)") {
+    failures.push(`${dir} ${path}: topbar style missing (${styles.topbarBg})`);
+  }
+  if (dir === "desktop" && styles.toggleDisplay !== "n/a" && styles.toggleDisplay !== "none") {
+    failures.push(`${dir} ${path}: mobile navigation toggle visible on desktop`);
+  }
+  if (styles.skipTop >= 0) failures.push(`${dir} ${path}: skip link visible before focus`);
   await shot(page, dir, name, fullPage);
   const text = await page.locator("body").innerText();
   if (!text.trim()) failures.push(`${dir} ${path}: empty body`);
@@ -63,8 +89,8 @@ const book = books.books[0];
 
 const pages = [
   ["01-overview", "/"],
-  ["02-library-grid", "/library"],
-  ["02b-library-list", "/library?view=list"],
+  ["02-library", "/library"],
+  ["02b-library-filtered", "/library?state=ready&sort=ready"],
   ["03-library-exceptions", "/library?state=exceptions"],
   ["04-series", "/library/series/manga/Aurora%20Saga"],
   ["04b-series-long", "/library/series/manga/The%20Chronicle%20of%20the%20Extremely%20Long%20Manga%20Title%20That%20Must%20Not%20Break%20the%20Layout"],
@@ -102,6 +128,23 @@ if (!(await page.locator("#confirm-dialog[open]").count())) failures.push("clear
 await page.keyboard.press("Escape");
 await page.close();
 
+// Actual cover image in publication details.
+page = await desktop.newPage();
+await login(page);
+const coverCandidates = await (await desktop.request.get(`${base}/api/publications?limit=200`)).json();
+const coverPub = coverCandidates.publications.find((item) => item.cover_url);
+if (coverPub) {
+  await page.goto(`${base}/library/publications/${coverPub.logical_id}`, { waitUntil: "networkidle" });
+  const coverImg = page.locator(".pub-cover img").first();
+  await coverImg.waitFor({ state: "visible" });
+  const dims = await coverImg.evaluate((img) => ({ width: img.naturalWidth, height: img.naturalHeight }));
+  if (!dims.width || !dims.height) failures.push("publication cover did not load from the real image");
+  await shot(page, "desktop", "17b-publication-cover");
+} else {
+  failures.push("no publication with a real cover available for cover test");
+}
+await page.close();
+
 // Editor preview focus/escape.
 page = await desktop.newPage();
 await login(page);
@@ -111,14 +154,14 @@ await page.click("#preview");
 if (!(await page.locator("#preview-modal[aria-hidden='false']").count())) failures.push("preview modal did not open accessibly");
 await page.keyboard.press("Escape");
 if (!(await page.locator("#preview-modal[aria-hidden='true']").count())) failures.push("preview modal did not close on Escape");
-// Grid/list, action hierarchy, bulk scope, and return context.
+// Compact series table, action hierarchy, bulk scope, and return context.
 page = await desktop.newPage();
 await login(page);
 await page.goto(`${base}/library`, { waitUntil: "networkidle" });
-if (!(await page.locator(".series-card").count())) failures.push("library cover grid has no cards");
-await page.click('.view-toggle a:has-text("List")');
-await page.waitForURL(/view=list/);
-if (!(await page.locator(".series-table").count())) failures.push("library list view did not render");
+if (!(await page.locator(".series-table").count())) failures.push("library series table did not render");
+if (await page.locator(".series-card, .view-toggle").count()) failures.push("removed grid/list library controls still render");
+const tableHref = await page.locator("tr[data-href]").first().getAttribute("data-href");
+if (!tableHref || !tableHref.includes("/library/series/")) failures.push("series row is not clickable");
 await page.goto(`${base}/library/series/manga/Aurora%20Saga?state=ready&per_page=10`, { waitUntil: "networkidle" });
 if (!(await page.locator('input[name="scope"][value="filtered"]').count())) failures.push("bulk scope controls missing");
 const countText = await page.locator("[data-selection-count]").innerText();

@@ -592,18 +592,16 @@ def build_projection(settings: ServiceSettings, db: Database,
         blocked = [row for row in items if row["statuses"]["review"]["status"] == "blocking"]
         delivered = [row for row in items if row["statuses"]["delivery"]["status"] == "confirmed"]
         exceptions = [row for row in items if not row["ready"]]
-        cover_url = next((row["cover_url"] for row in items if row.get("cover_url")), "")
+        converted = sum(
+            1 for row in items
+            if row["statuses"]["conversion"]["status"] == "published"
+        )
         projection.series_rows.append({
             "library_id": library_id,
             "series": series,
-            "initial": series[:1].upper() if series else "?",
-            "cover_url": cover_url,
             "publications": len(items),
             "ready": len(readiness),
-            "published": sum(
-                1 for row in items
-                if row["statuses"]["conversion"]["status"] == "published"
-            ),
+            "converted": converted,
             "blocked": len(blocked),
             "delivered": len(delivered),
             "exceptions": len(exceptions),
