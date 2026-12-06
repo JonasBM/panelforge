@@ -29,7 +29,9 @@ page per panel.
   conversion and CWA states are independent; primary actions are Review,
   Download or Convert, with technical actions secondary. Plan is removed from
   top-level navigation; System is under Settings and CWA delivery management
-  is under Activity. See decision 0023.
+  is under Activity. Published as `v0.1.0-rc.15` (GHCR digest
+  `sha256:74960f7939636a066401efc7705e03484037016c3c92b451e34ea0882599f36d`).
+  See decision 0023 and `docs/release-0.1.0-rc.15.md`.
 - **RC14 CWA confirmation/reconciliation (2026-12-06):** CWA requests are
   content-addressed by logical ID and KFX SHA-256; re-submitting an unchanged
   revision reuses the request. Reconciliation scans all durable

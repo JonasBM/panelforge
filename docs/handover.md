@@ -11,8 +11,10 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
   details are compact and tabbed with paginated pages/events and independent
   coverage/conversion/review/CWA statuses. Plan is no longer top-level; System
   is under Settings and CWA delivery management is under Activity. No second
-  persistent projection; page renders use cached provider data only. See
-  decision 0023.
+  persistent projection; page renders use cached provider data only. Published
+  as `v0.1.0-rc.15` (GHCR digest
+  `sha256:74960f7939636a066401efc7705e03484037016c3c92b451e34ea0882599f36d`).
+  See decision 0023 and `docs/release-0.1.0-rc.15.md`.
 - **RC14 CWA confirmation/reconciliation (2026-12-06):** CWA requests are
   content-addressed; same-revision retries reuse the request; reconciliation
   scans all confirmation/error files and recovers late confirmations while

@@ -1,7 +1,15 @@
 # PanelForge v0.1.0-rc.15 — publication Library + CWA reconciliation
 
-Project version: `0.1.0rc15`. Status: **release candidate prepared; not yet
-published.**
+Project version: `0.1.0rc15`. Status: **published as a GitHub pre-release and
+public GHCR image.**
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.15` |
+| Source commit | `e39b6df` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.15` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Published digest | `sha256:74960f7939636a066401efc7705e03484037016c3c92b451e34ea0882599f36d` |
 
 This is the single combined release replacing the separate RC14/RC15 candidates.
 It includes the publication-oriented WebUI, the CWA confirmation/reconciliation
@@ -107,9 +115,11 @@ correctness fixes.
 - Real HxH Vol. 38 re-export through the publication queue preserved source
   archives and used the committed logical identity; no duplicate CWA record
   was created.
-- Final combined image built and exercised (`panelforge:combined-final`);
-  version `0.1.0rc15`; browser suite and `cwa-reconcile` passed inside the image.
-- Release workflow publication and digest are recorded after publication.
+- Final combined image built and exercised before publication
+  (`panelforge:combined-final`); version `0.1.0rc15`; browser suite and
+  `cwa-reconcile` passed inside the image.
+- The tag workflow passed and published the versioned and `latest` images with
+  digest `sha256:74960f7939636a066401efc7705e03484037016c3c92b451e34ea0882599f36d`.
 
 ## 7. Assets
 
