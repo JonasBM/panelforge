@@ -1,7 +1,15 @@
 # PanelForge v0.1.0-rc.17 — Library layout and static cache fix
 
-Project version: `0.1.0rc17`. Status: **release candidate prepared; acceptance
-in progress.**
+Project version: `0.1.0rc17`. Status: **published as a GitHub pre-release and
+public GHCR image.**
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.17` |
+| Source commit | `c498b77` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.17` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Published digest | `sha256:311a0b94788c3f065beba1e01aac4cfa60f32da990afecf0b727c24c9ab7452a` |
 
 This is a UI correction release. Detection, KFX/KDF structure, Guided View
 geometry, planner behavior, metadata, automation and CWA functionality are
@@ -54,7 +62,10 @@ cache path.
   current layout.
 - Covers are verified with an actual published cover image, not only
   placeholders.
-- Screenshots: `/tmp/pf-ux-shots-rc17/` and built-image equivalents.
+- Screenshots: `/tmp/pf-ux-shots-rc17/` (built image) and
+  `/tmp/pf-ux-shots-rc17-published/` (published image).
+- The published image also passed the full browser suite, actual-cover check
+  and persistent-cache upgrade test.
 
 ## Assets
 

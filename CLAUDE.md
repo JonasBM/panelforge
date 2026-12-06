@@ -14,6 +14,16 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC17 Library/cache fix (2026-12-06):** production used stale unversioned
+  `/static/style.css` from an existing cache. CSS/JS/icon URLs now carry a
+  content hash, and the upgrade path was tested with a warmed persistent
+  browser cache. The series index is a single compact sortable/searchable
+  table (Series, Organization, Publications, Ready, Blocked, Converted,
+  Delivered); the cover grid/list toggle and series thumbnails are removed.
+  Series covers remain only in publication details. Published as
+  `v0.1.0-rc.17` (GHCR digest
+  `sha256:311a0b94788c3f065beba1e01aac4cfa60f32da990afecf0b727c24c9ab7452a`).
+  See `docs/release-0.1.0-rc.17.md`.
 - **RC16 CWA identity fix (2026-12-06):** adapter `1.0.1` uses one shared
   imported-identity validator for first import and existing-record
   reconciliation: unique logical ID, KFX checksum, immutable source/volume

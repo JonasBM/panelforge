@@ -4,6 +4,14 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC17 Library/cache fix (2026-12-06):** the production layout regression was
+  caused by stale unversioned CSS. Static assets now use content-hash URLs;
+  the Library is a compact sortable/searchable series table without covers or
+  grid/list controls. Covers remain in publication details. Tested on the
+  published image and with a warmed persistent browser cache. Published as
+  `v0.1.0-rc.17` (GHCR digest
+  `sha256:311a0b94788c3f065beba1e01aac4cfa60f32da990afecf0b727c24c9ab7452a`).
+  See `docs/release-0.1.0-rc.17.md`.
 - **RC16 CWA identity fix (2026-12-06):** adapter `1.0.1` shares one identity
   validator between first import and existing-record reconciliation; title and
   author enrichment are allowed while unique logical ID, KFX checksum,
