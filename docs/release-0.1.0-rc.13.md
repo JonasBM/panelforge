@@ -1,6 +1,15 @@
 # PanelForge v0.1.0-rc.13 — virtual-volume publication fixes
 
-Project version: `0.1.0rc13`. Status: **implementation review candidate.**
+Project version: `0.1.0rc13`. Status: **published as a GitHub pre-release and
+public GHCR image.**
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.13` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.13` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Source commit | `621f16a` |
+| Published digest | `sha256:f519f45c45307d6b1e142ed1e24753348460fc8e416b28db5a78083e8fda6d86` |
 
 ## 1. Virtual-volume metadata
 
@@ -65,6 +74,9 @@ Project version: `0.1.0rc13`. Status: **implementation review candidate.**
   - the CWA adapter was installed as `abc`, with the metadata reader plugin.
 - Final image built and exercised; release publication is recorded in the
   release entry after checks pass.
+- Version and `latest` share digest
+  `sha256:f519f45c45307d6b1e142ed1e24753348460fc8e416b28db5a78083e8fda6d86`
+  after build-test passed.
 
 ## 6. CWA assets
 

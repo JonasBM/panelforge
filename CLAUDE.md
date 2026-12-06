@@ -24,8 +24,9 @@ page per panel.
   `review_blocked`, no output path/checksum and no CWA handoff; only committed
   validated output is eligible. The CWA adapter tolerates surrounding Calibre
   CLI output when reading library JSON. Verified against official CWA
-  v4.0.8/Calibre 9.1.0. See decision 0022 and
-  `docs/release-0.1.0-rc.13.md`.
+  v4.0.8/Calibre 9.1.0. Published as `v0.1.0-rc.13` (GHCR digest
+  `sha256:f519f45c45307d6b1e142ed1e24753348460fc8e416b28db5a78083e8fda6d86`).
+  See decision 0022 and `docs/release-0.1.0-rc.13.md`.
 
 - **RC12 canonical planning (2026-12-05):** numeric volume/chapter identities
   use exact decimal canonicalization while display strings remain separate.
