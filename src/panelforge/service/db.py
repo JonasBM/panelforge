@@ -1020,14 +1020,23 @@ class Database:
                 (ingest_name, now, now, book_id),
             )
 
-    def mark_cwa_confirmed(self, book_id: int, *, cwa_book_id: int) -> None:
+    def mark_cwa_confirmed(self, book_id: int, *, cwa_book_id: int,
+                           ingest_name: str | None = None) -> None:
         now = utcnow()
         with self.transaction() as conn:
-            conn.execute(
-                "UPDATE cwa_handoff SET status='confirmed', cwa_book_id=?, "
-                "confirmed_at=?, last_error=NULL, updated_at=? WHERE book_id=?",
-                (cwa_book_id, now, now, book_id),
-            )
+            if ingest_name:
+                conn.execute(
+                    "UPDATE cwa_handoff SET status='confirmed', cwa_book_id=?, "
+                    "ingest_name=?, confirmed_at=?, last_error=NULL, updated_at=? "
+                    "WHERE book_id=?",
+                    (cwa_book_id, ingest_name, now, now, book_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE cwa_handoff SET status='confirmed', cwa_book_id=?, "
+                    "confirmed_at=?, last_error=NULL, updated_at=? WHERE book_id=?",
+                    (cwa_book_id, now, now, book_id),
+                )
 
     def mark_cwa_uncertain(self, book_id: int, error: str) -> None:
         now = utcnow()

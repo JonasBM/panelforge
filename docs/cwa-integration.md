@@ -93,6 +93,21 @@ Calibre, the adapter or the metadata reader:
 There is no additional monitoring service. PanelForge fails closed until a
 fresh, valid readiness file exists.
 
+### Request and confirmation identity
+
+- A PanelForge request is content-addressed as `logical ID + KFX SHA-256`.
+  Re-submitting an unchanged revision reuses the request and incoming KFX.
+- The adapter's confirmation includes the request ID, logical ID, KFX SHA-256
+  and CWA record ID.
+- PanelForge reconciliation trusts a confirmation only when the KFX SHA-256
+  matches and the logical ID is absent or equal. It scans all durable
+  confirmations, not only the current request filename, so late confirmations
+  from earlier attempts are recovered.
+- Confirmations/errors for another KFX revision are ignored. A current-path
+  confirmation with the wrong revision or logical ID, multiple confirmations
+  with different CWA record IDs, or a confirmation without a record ID makes
+  the handoff `uncertain`.
+
 ### Identity
 
 Every OPF carries:
@@ -128,15 +143,46 @@ pending → submitted → confirmed
 
 - Repeated identical publication returns the existing confirmation without a
   new record.
-- A lost confirmation is recovered by a new request; the adapter finds the
+- Re-submitting an unchanged revision while `submitted` reuses the request; it
+  does not create another request file.
+- A lost confirmation is recovered by reconciliation scanning the durable
+  confirmation files and by a same-request redelivery; the adapter finds the
   existing logical record and confirms it without importing again.
 - Changed KFX bytes for the same logical id are rejected as a conflict.
 - Multiple matching identifiers and title/author collisions stop automatic
   import.
-- The reconciliation loop retries submitted records after the configured
-  interval and marks uncertain records for operator resolution.
+- The reconciliation loop retries `pending`/`submitted` records after the
+  configured interval using the same request ID. `uncertain` and `failed`
+  records are not automatically resubmitted; a matching confirmation can still
+  clear them.
 - The adapter returns 2 when a request is not visible yet, allowing CWA's normal
   retry queue; it returns the original processor's exit code for delegation.
+
+### Operator reconciliation
+
+The service runs reconciliation every 15 seconds. A supported manual pass is:
+
+```bash
+panelforge cwa-reconcile --config-dir /config
+panelforge cwa-reconcile --config-dir /config --json
+```
+
+The command reports adapter readiness, handoff counts and messages. It reads
+only the exchange state and PanelForge database; it does not access CWA
+configuration or the Calibre database.
+
+For `uncertain` records:
+
+1. Inspect the reported error and the matching `.panelforge/errors` or
+   `.panelforge/confirmations` file.
+2. Verify the CWA/Calibre record through the normal CWA UI or supported Calibre
+   tools.
+3. Do not resubmit automatically. If a matching confirmation exists, the next
+   reconciliation pass confirms it.
+4. If the CWA-side issue was corrected and no confirmation exists, explicitly
+   re-export/re-publish after operator review. The same logical/KFX identity is
+   re-evaluated; stale confirmation/error files for other revisions are
+   ignored.
 
 ## 5. Deployment
 

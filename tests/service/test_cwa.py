@@ -193,3 +193,164 @@ def test_cwa_stale_readiness_is_not_accepted(env):
     data["checked_at"] = (datetime.now(UTC) - timedelta(hours=48)).isoformat(timespec="seconds")
     ready.write_text(json.dumps(data))
     assert cwa.readiness(env.settings)["adapter_ready"] is False
+
+
+def _submit_fixture(env):
+    cfg = _enable_cwa(env)
+    book = env.book()
+    metadata = _metadata()
+    logical_id = cwa._logical_id(book, metadata, env.db)
+    opf = _opf(metadata, logical_id)
+    kfx = env.settings.output_dir / "Test Series - Vol. 01.kfx"
+    kfx.write_bytes(b"panel-forge-kfx" * 1000)
+    digest = hashlib.sha256(kfx.read_bytes()).hexdigest()
+    result = cwa.submit_book(
+        env.settings, env.db, book=book, kfx=kfx, opf_bytes=opf,
+        cover_bytes=b"cover-bytes", cover_extension="jpg", metadata=metadata,
+    )
+    assert result is not None and result["status"] == "submitted"
+    return cfg, book, metadata, logical_id, opf, kfx, digest, result
+
+
+def _write_confirmation(cfg, request_id: str, *, kfx_sha256: str,
+                        logical_id: str, cwa_book_id: int) -> None:
+    path = cfg.exchange_dir / ".panelforge" / "confirmations" / f"{request_id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "schema": cwa.CONFIRM_SCHEMA, "version": 1,
+        "request_id": request_id, "logical_id": logical_id,
+        "kfx_sha256": kfx_sha256, "cwa_book_id": cwa_book_id,
+    }), encoding="utf-8")
+
+
+def test_cwa_request_id_is_content_addressed_and_resubmit_is_idempotent(env):
+    cfg, book, metadata, logical_id, opf, kfx, digest, result = _submit_fixture(env)
+    expected = f"{logical_id}-{digest}"
+    assert result["request_id"] == expected
+    requests = list((cfg.exchange_dir / ".panelforge" / "requests").glob("*.json"))
+    assert [path.stem for path in requests] == [expected]
+
+    again = cwa.submit_book(
+        env.settings, env.db, book=book, kfx=kfx, opf_bytes=opf,
+        cover_bytes=b"cover-bytes", cover_extension="jpg", metadata=metadata,
+    )
+    assert again["status"] == "submitted"
+    assert again["request_id"] == expected
+    assert len(list((cfg.exchange_dir / ".panelforge" / "requests").glob("*.json"))) == 1
+    assert env.db.get_cwa_handoff(book["id"])["attempts"] == 1
+
+
+def test_reconcile_recovers_confirmation_from_earlier_request_id(env):
+    cfg, book, _metadata_value, logical_id, _opf_value, _kfx, digest, _result = _submit_fixture(env)
+    with env.db.transaction() as conn:
+        conn.execute(
+            "UPDATE cwa_handoff SET ingest_name=? WHERE book_id=?",
+            ("newer-attempt.kfx", book["id"]),
+        )
+    _write_confirmation(cfg, "earlier-attempt", kfx_sha256=digest,
+                        logical_id=logical_id, cwa_book_id=77)
+    cwa.reconcile(env.settings, env.db)
+    state = env.db.get_cwa_handoff(book["id"])
+    assert state["status"] == "confirmed"
+    assert state["cwa_book_id"] == 77
+    assert state["ingest_name"] == "earlier-attempt.kfx"
+
+
+def test_stale_confirmation_for_another_revision_marks_uncertain(env):
+    cfg, book, _metadata_value, logical_id, _opf_value, _kfx, _digest, _result = _submit_fixture(env)
+    with env.db.transaction() as conn:
+        conn.execute(
+            "UPDATE cwa_handoff SET kfx_sha256=?, ingest_name=? WHERE book_id=?",
+            ("new-revision", "revision-test.kfx", book["id"]),
+        )
+    _write_confirmation(cfg, "revision-test", kfx_sha256="old-revision",
+                        logical_id=logical_id, cwa_book_id=12)
+    cwa.reconcile(env.settings, env.db)
+    state = env.db.get_cwa_handoff(book["id"])
+    assert state["status"] == "uncertain"
+    assert "does not match" in state["last_error"]
+
+
+def test_stale_error_for_another_revision_is_ignored(env):
+    cfg, book, _metadata_value, _logical_id, _opf_value, _kfx, _digest, _result = _submit_fixture(env)
+    with env.db.transaction() as conn:
+        conn.execute(
+            "UPDATE cwa_handoff SET kfx_sha256=?, ingest_name=?, submitted_at=? "
+            "WHERE book_id=?",
+            ("new-revision", "revision-test.kfx", "2026-12-06T10:00:00+00:00", book["id"]),
+        )
+    error = cfg.exchange_dir / ".panelforge" / "errors" / "revision-test.json"
+    error.parent.mkdir(parents=True, exist_ok=True)
+    error.write_text(json.dumps({
+        "schema": cwa.ERROR_SCHEMA, "version": 1,
+        "request_id": "revision-test", "kfx_sha256": "old-revision",
+        "uncertain": False, "message": "old failure",
+    }), encoding="utf-8")
+    cwa.reconcile(env.settings, env.db)
+    assert env.db.get_cwa_handoff(book["id"])["status"] == "submitted"
+
+
+def test_confirmation_logical_mismatch_is_uncertain(env):
+    cfg, book, _metadata_value, _logical_id, _opf_value, _kfx, digest, result = _submit_fixture(env)
+    _write_confirmation(cfg, result["request_id"], kfx_sha256=digest,
+                        logical_id="different-logical-id", cwa_book_id=99)
+    cwa.reconcile(env.settings, env.db)
+    state = env.db.get_cwa_handoff(book["id"])
+    assert state["status"] == "uncertain"
+    assert "logical" in state["last_error"].casefold()
+
+
+def test_multiple_conflicting_confirmations_are_uncertain(env):
+    cfg, book, _metadata_value, logical_id, _opf_value, _kfx, digest, _result = _submit_fixture(env)
+    _write_confirmation(cfg, "confirm-a", kfx_sha256=digest,
+                        logical_id=logical_id, cwa_book_id=1)
+    _write_confirmation(cfg, "confirm-b", kfx_sha256=digest,
+                        logical_id=logical_id, cwa_book_id=2)
+    cwa.reconcile(env.settings, env.db)
+    state = env.db.get_cwa_handoff(book["id"])
+    assert state["status"] == "uncertain"
+    assert "conflicting" in state["last_error"]
+
+
+def test_retry_reuses_request_id_without_orphaning_confirmation(env):
+    cfg, book, metadata, _logical_id, opf, _kfx, digest, result = _submit_fixture(env)
+    book = env.db.get_book(book["id"])
+    with env.db.transaction() as conn:
+        conn.execute(
+            "UPDATE books SET output_relpath=? WHERE id=?",
+            ("Test Series - Vol. 01.kfx", book["id"]),
+        )
+        conn.execute(
+            "UPDATE cwa_handoff SET submitted_at=? WHERE book_id=?",
+            ("2020-01-01T00:00:00+00:00", book["id"]),
+        )
+    env.db.upsert_book_metadata(book["id"], metadata.to_dict())
+    (env.settings.output_dir / "Test Series - Vol. 01.opf").write_bytes(opf)
+    (env.settings.output_dir / "Test Series - Vol. 01.cover.jpg").write_bytes(b"cover-bytes")
+    messages = cwa.reconcile(env.settings, env.db)
+    assert any("retried" in message for message in messages)
+    state = env.db.get_cwa_handoff(book["id"])
+    assert state["status"] == "submitted"
+    assert state["attempts"] == 2
+    assert state["ingest_name"] == f"{result['request_id']}.kfx"
+    requests = list((cfg.exchange_dir / ".panelforge" / "requests").glob("*.json"))
+    assert [path.stem for path in requests] == [result["request_id"]]
+
+    _write_confirmation(cfg, result["request_id"], kfx_sha256=digest,
+                        logical_id=_logical_id, cwa_book_id=88)
+    cwa.reconcile(env.settings, env.db)
+    assert env.db.get_cwa_handoff(book["id"])["status"] == "confirmed"
+
+
+def test_cwa_reconcile_cli_runs_supported_operator_pass(env, capsys):
+    _enable_cwa(env)
+    from panelforge.cli import main
+
+    code = main([
+        "cwa-reconcile", "--config-dir", str(env.settings.config_dir), "--json",
+    ])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload["enabled"] is True
+    assert payload["adapter_ready"] is True
+    assert payload["messages"] == []

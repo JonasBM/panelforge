@@ -4,6 +4,14 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC14 CWA confirmation/reconciliation (2026-12-06):** CWA requests are
+  content-addressed; same-revision retries reuse the request; reconciliation
+  scans all confirmation/error files and recovers late confirmations while
+  rejecting stale revisions and marking logical/record conflicts uncertain.
+  Uncertain/failed handoffs do not auto-resubmit. Operator pass:
+  `panelforge cwa-reconcile --config-dir /config [--json]`. See decision 0024
+  and `docs/release-0.1.0-rc.14.md`. RC15 remains preserved separately on
+  `rc15-publication-library` and is not merged.
 - **RC13 virtual publication fixes (2026-12-05):** virtual volume metadata uses
   the shared physical pipeline and planner volume identity; OPF author,
   language, series index, edition, provider IDs, logical ID and cover are

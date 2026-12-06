@@ -1,7 +1,7 @@
 # Installing PanelForge (beta)
 
 PanelForge is distributed as one Linux AMD64 container. The beta release is
-`v0.1.0-rc.13`; do not treat it as a final stable release. Source libraries are
+`v0.1.0-rc.14`; do not treat it as a final stable release. Source libraries are
 always mounted read-only.
 
 ## Unraid

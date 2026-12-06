@@ -14,6 +14,15 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC14 CWA confirmation and reconciliation (2026-12-06):** CWA requests are
+  content-addressed by logical ID and KFX SHA-256; re-submitting an unchanged
+  revision reuses the request. Reconciliation scans all durable
+  confirmation/error files, recovers late confirmations from earlier request
+  IDs, ignores stale revisions, and marks mismatched or conflicting
+  confirmations uncertain. Pending/submitted handoffs retry the same request;
+  uncertain/failed handoffs do not auto-resubmit. The supported operator pass
+  is `panelforge cwa-reconcile --config-dir /config [--json]`. See decision
+  0024 and `docs/release-0.1.0-rc.14.md`.
 - **RC13 virtual publication fixes (2026-12-05):** virtual volumes now use the
   shared physical metadata pipeline with planner volume identity (title,
   series, volume, edition, language) and provider enrichment; OPF includes

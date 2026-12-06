@@ -210,6 +210,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config-dir", type=Path, default=None)
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("cwa-reconcile",
+                       help="run one CWA confirmation/error reconciliation pass")
+    p.add_argument("--config-dir", type=Path, default=None)
+    p.add_argument("--json", action="store_true")
+
     p = sub.add_parser("backup", help="back up the database and settings")
     p.add_argument("output", type=Path)
     p.add_argument("--config-dir", type=Path, default=None)
@@ -527,6 +532,39 @@ def _dispatch(args: argparse.Namespace) -> int:
             print(f"reindex: recovered {result['recovered']} publication(s)")
             for warning in result["warnings"]:
                 print(f"warning: {warning}", file=sys.stderr)
+        return EXIT_OK
+
+    if args.command == "cwa-reconcile":
+        import json as _json
+
+        from .service import cwa
+        from .service.db import Database
+        from .service.settings import ServiceSettings
+
+        settings = ServiceSettings.load(args.config_dir)
+        settings.ensure_dirs()
+        db = Database(settings.db_path)
+        db.migrate()
+        messages = cwa.reconcile(settings, db)
+        status = cwa.status(settings, db)
+        payload = {
+            "enabled": status["enabled"],
+            "adapter_ready": status["readiness"]["adapter_ready"],
+            "counts": status["counts"],
+            "messages": messages,
+        }
+        if args.json:
+            print(_json.dumps(payload, indent=2))
+        else:
+            print(
+                f"cwa: adapter={'ready' if payload['adapter_ready'] else 'not ready'} "
+                f"confirmed={payload['counts']['confirmed']} "
+                f"submitted={payload['counts']['submitted']} "
+                f"uncertain={payload['counts']['uncertain']} "
+                f"failed={payload['counts']['failed']}"
+            )
+            for message in messages:
+                print(message)
         return EXIT_OK
 
     if args.command == "backup":
