@@ -120,6 +120,8 @@ correctness fixes.
   `cwa-reconcile` passed inside the image.
 - The tag workflow passed and published the versioned and `latest` images with
   digest `sha256:74960f7939636a066401efc7705e03484037016c3c92b451e34ea0882599f36d`.
+- The published image itself passed the browser suite and `cwa-reconcile`;
+  screenshots: `/tmp/pf-ux-shots-rc15-published`.
 
 ## 7. Assets
 
