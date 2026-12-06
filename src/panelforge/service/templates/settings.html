@@ -1,113 +1,162 @@
 {% extends "base.html" %}
+{% from "_macros.html" import badge %}
 {% block title %}Settings — PanelForge{% endblock %}
 {% block content %}
-<h1>Settings</h1>
-<div class="panel">
-<h2>Paths and libraries</h2>
-<table class="kv">
-  <tr><th>Config</th><td class="mono">{{ settings.config_dir }}</td></tr>
-  <tr><th>Output</th><td class="mono">{{ settings.output_dir }}</td></tr>
-  <tr><th>Metadata</th><td class="mono">{{ settings.metadata_dir }}</td></tr>
-  <tr><th>Work</th><td class="mono">{{ settings.work_dir }}</td></tr>
-</table>
-<table><thead><tr><th>Library</th><th>Path</th><th>Default direction</th><th>Automation</th></tr></thead><tbody>
-{% for lib in libraries %}<tr><td>{{ lib.id }}</td><td class="mono small">{{ lib.path }}</td><td>{{ lib.default_direction }}</td><td>{{ lib.automation }}</td></tr>{% endfor %}
-</tbody></table>
-<p class="muted">Library paths are changed through the configuration API/file. Administrator credentials are managed on the Account page; the form below changes automation and scan settings.</p>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Configuration</p>
+    <h1>Settings</h1>
+    <p class="muted">Deployment infrastructure is managed by Docker. Detection, publication, automation and integration behavior is stored here and edited in the WebUI.</p>
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="/settings/system">System diagnostics</a>
+    <a class="button secondary" href="/settings/security">Security</a>
+  </div>
 </div>
+
+<nav class="section-nav" aria-label="Settings sections">
+  <a href="#libraries">Libraries</a>
+  <a href="#metadata">Metadata</a>
+  <a href="#detection">Detection</a>
+  <a href="#publication">Publication &amp; review</a>
+  <a href="#automation">Automation</a>
+  <a href="#integrations">CWA integration</a>
+</nav>
+
 <form class="panel" method="post" action="/ui/settings">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-<h2>Metadata providers</h2>
-<p class="muted">Optional external enrichment fills only missing fields. The Mangarr API key is stored in restricted application storage and is never returned by the API or shown here.</p>
-<label><input type="checkbox" name="metadata_enabled" {{ 'checked' if settings.metadata.enabled else '' }}> Enable optional metadata enrichment</label>
-<p><label>Mangarr URL <input name="mangarr_url" value="{{ settings.metadata.mangarr_url }}" placeholder="http://mangarr:3000"></label></p>
-<p><label>Mangarr API key
-<input type="password" name="mangarr_api_key" value="" autocomplete="new-password"
-       placeholder="{{ 'configured - leave blank to keep' if settings.metadata.mangarr_api_key else 'not configured' }}">
-</label>
-<span class="muted small">{{ 'API key configured' if settings.metadata.mangarr_api_key else 'API key not configured' }}</span></p>
-<label><input type="checkbox" name="clear_mangarr_api_key"> Clear the stored Mangarr API key</label>
-<label><input type="checkbox" name="confirm_keep_mangarr_key"> If I change the Mangarr URL, keep using the stored key with the new server</label>
-<p><button type="submit" formaction="/ui/settings/mangarr/test">Test connection</button>
-<span class="muted small">Uses the URL and key above; a stored key is only sent to a changed URL when confirmed.</span></p>
-<label><input type="checkbox" name="allow_anilist" {{ 'checked' if settings.metadata.allow_anilist else '' }}> Allow AniList</label>
-<label><input type="checkbox" name="allow_mangaupdates" {{ 'checked' if settings.metadata.allow_mangaupdates else '' }}> Allow MangaUpdates</label>
-<label><input type="checkbox" name="auto_confirm_exact" {{ 'checked' if settings.metadata.auto_confirm_exact else '' }}> Auto-confirm exact title matches</label>
-<h2>CWA integration</h2>
-<p class="muted">Optional KFX exchange with an administrator-owned CWA ingestion adapter. PanelForge writes only to the shared exchange; CWA remains the library writer. Configure the CWA adapter and metadata reader separately; no CWA configuration or database is accessed.</p>
-<label><input type="checkbox" name="cwa_enabled" {{ 'checked' if settings.cwa.enabled else '' }}> Enable CWA exchange handoff</label>
-<p><label>Exchange directory <input name="cwa_exchange_dir" value="{{ settings.cwa.exchange_dir }}" placeholder="/exchange"></label></p>
-<p><label>Retry interval (minutes) <input type="number" min="1" max="1440" name="cwa_retry_minutes" value="{{ settings.cwa.retry_minutes }}"></label>
-<label>Max attempts <input type="number" min="1" max="50" name="cwa_max_attempts" value="{{ settings.cwa.max_attempts }}"></label>
-<label>Readiness max age (hours) <input type="number" min="1" max="720" name="cwa_readiness_max_age_hours" value="{{ settings.cwa.readiness_max_age_hours }}"></label></p>
-<p class="muted small">Adapter: {{ 'ready' if cwa_status.readiness.adapter_ready else 'not ready' }}.
-Exchange mounted: {{ 'yes' if cwa_status.readiness.exchange_exists else 'no' }}.
-Handoff: pending {{ cwa_status.counts.pending }}, submitted {{ cwa_status.counts.submitted }}, confirmed {{ cwa_status.counts.confirmed }}, uncertain {{ cwa_status.counts.uncertain }}, failed {{ cwa_status.counts.failed }}.</p>
-<h2>Detection and inference</h2>
-<p><label>Detector
-<select name="detector">
-  <option value="multipass" {{ 'selected' if settings.detector == 'multipass' else '' }}>Multipass CV (recommended)</option>
-  <option value="kumiko" {{ 'selected' if settings.detector == 'kumiko' else '' }}>Kumiko CV</option>
-  <option value="hybrid" {{ 'selected' if settings.detector == 'hybrid' else '' }}>Hybrid model + targeted CV</option>
-  <option value="model" {{ 'selected' if settings.detector == 'model' else '' }}>Bundled panel model</option>
-</select></label></p>
-<p><label>Inference backend
-<select name="inference_backend">
-  <option value="onnx-cpu" {{ 'selected' if settings.inference_backend == 'onnx-cpu' else '' }}>ONNX Runtime CPU (default)</option>
-  <option value="ncnn-cpu" {{ 'selected' if settings.inference_backend == 'ncnn-cpu' else '' }}>NCNN CPU</option>
-  <option value="ncnn-vulkan" {{ 'selected' if settings.inference_backend == 'ncnn-vulkan' else '' }}>NCNN Vulkan</option>
-  <option value="auto" {{ 'selected' if settings.inference_backend == 'auto' else '' }}>Automatic</option>
-</select></label></p>
-<label><input type="checkbox" name="allow_software_vulkan" {{ 'checked' if settings.allow_software_vulkan else '' }}> Allow software Vulkan (Lavapipe)</label>
-<label><input type="checkbox" name="inference_fallback_cpu" {{ 'checked' if settings.inference_fallback_cpu else '' }}> Fall back to CPU when the selected backend is unavailable</label>
-<p class="muted">Model and hybrid detection use the bundled model; NCNN Vulkan needs an optional /dev/dri render device mapped to the container. These settings are saved in PanelForge, not in the container template.</p>
-<h2>Guided View framing</h2>
-<p><label>Zoom framing policy
-<select name="framing">
-  <option value="adaptive" {{ 'selected' if settings.framing == 'adaptive' else '' }}>Adaptive content-first framing (recommended)</option>
-  <option value="legacy" {{ 'selected' if settings.framing == 'legacy' else '' }}>Legacy uniform 1.2% context margin</option>
-</select></label></p>
-<p class="muted">Adaptive starts at the detected panel and expands only where dialogue or captions cross the boundary. Re-exporting a book applies the change from cached detection without rerunning model inference. Manual viewport corrections are preserved.</p>
-<h2>Review and publication</h2>
-<p><label>Unresolved detection policy
-<select name="review_policy">
-  <option value="require" {{ 'selected' if settings.review_policy == 'require' else '' }}>Require review before publishing KFX (default)</option>
-  <option value="warn" {{ 'selected' if settings.review_policy == 'warn' else '' }}>Publish with warnings</option>
-  <option value="full-page" {{ 'selected' if settings.review_policy == 'full-page' else '' }}>Safe full-page fallback for unresolved pages</option>
-</select></label></p>
-<h2>Automation</h2>
-<p class="muted">Eligible existing books: {{ counts.eligible }} of {{ counts.books }}. Enabling full-library automation may queue them.</p>
-<label><input type="checkbox" name="automation_enabled" {{ 'checked' if settings.automation_enabled else '' }}> Automation enabled (discovery-only is the default)</label>
-<p><label>Scan interval (seconds) <input type="number" min="5" name="scan_interval_seconds" value="{{ settings.scan_interval_seconds }}"></label></p>
-{% for lib in libraries %}
-<p><label>{{ lib.id }} default direction
-<select name="direction_{{ lib.id }}">
-  <option value="rtl" {{ 'selected' if lib.default_direction == 'rtl' else '' }}>Right-to-left (manga)</option>
-  <option value="ltr" {{ 'selected' if lib.default_direction == 'ltr' else '' }}>Left-to-right (comic)</option>
-</select></label></p>
-<p><label>{{ lib.id }} automation
-<select name="automation_{{ lib.id }}">
-  <option value="manual" {{ 'selected' if lib.automation == 'manual' else '' }}>Manual</option>
-  <option value="new" {{ 'selected' if lib.automation == 'new' else '' }}>New files only</option>
-  <option value="auto" {{ 'selected' if lib.automation == 'auto' else '' }}>All eligible (explicit activation)</option>
-</select></label></p>
-{% endfor %}
-<p><label><input type="checkbox" name="confirm_full_library"> I confirm enabling full-library automation may queue the entire existing library.</label></p>
-{% if writable %}<button>Save</button>{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
+
+  <section id="libraries">
+    <h2>Paths and libraries</h2>
+    <div class="table-wrap">
+    <table class="kv">
+      <tr><th>Config</th><td class="mono">{{ settings.config_dir }}</td></tr>
+      <tr><th>Output</th><td class="mono">{{ settings.output_dir }}</td></tr>
+      <tr><th>Metadata</th><td class="mono">{{ settings.metadata_dir }}</td></tr>
+      <tr><th>Work</th><td class="mono">{{ settings.work_dir }}</td></tr>
+    </table>
+    </div>
+    <div class="table-wrap">
+    <table>
+      <caption class="sr-only">Configured libraries</caption>
+      <thead><tr><th scope="col">Library</th><th scope="col">Path</th><th scope="col">Default direction</th><th scope="col">Automation</th></tr></thead>
+      <tbody>
+      {% for lib in libraries %}<tr><td>{{ lib.id }}</td><td class="mono small">{{ lib.path }}</td><td>{{ lib.default_direction }}</td><td>{{ lib.automation }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="muted small">Library mounts are deployment infrastructure and are read-only to the application. Change paths through the deployment configuration, not this form.</p>
+  </section>
+
+  <section id="metadata">
+    <h2>Metadata providers</h2>
+    <p class="muted">Optional external enrichment fills only missing fields. The Mangarr API key is stored in restricted application storage and is never returned by the API or shown here.</p>
+    <label class="check"><input type="checkbox" name="metadata_enabled" {{ 'checked' if settings.metadata.enabled else '' }}> Enable optional metadata enrichment</label>
+    <label>Mangarr URL <input name="mangarr_url" value="{{ settings.metadata.mangarr_url }}" placeholder="http://mangarr:3000"></label>
+    <label>Mangarr API key
+      <input type="password" name="mangarr_api_key" value="" autocomplete="new-password" placeholder="{{ 'configured - leave blank to keep' if settings.metadata.mangarr_api_key else 'not configured' }}">
+    </label>
+    <p class="small muted">{{ 'API key configured' if settings.metadata.mangarr_api_key else 'API key not configured' }}</p>
+    <label class="check"><input type="checkbox" name="clear_mangarr_api_key"> Clear the stored Mangarr API key</label>
+    <label class="check"><input type="checkbox" name="confirm_keep_mangarr_key"> If I change the Mangarr URL, keep using the stored key with the new server</label>
+    <div class="actions">
+      <button type="submit" formaction="/ui/settings/mangarr/test" class="secondary">Test connection</button>
+      <span class="muted small">A stored key is only sent to a changed URL when confirmed.</span>
+    </div>
+    <label class="check"><input type="checkbox" name="allow_anilist" {{ 'checked' if settings.metadata.allow_anilist else '' }}> Allow AniList</label>
+    <label class="check"><input type="checkbox" name="allow_mangaupdates" {{ 'checked' if settings.metadata.allow_mangaupdates else '' }}> Allow MangaUpdates</label>
+    <label class="check"><input type="checkbox" name="auto_confirm_exact" {{ 'checked' if settings.metadata.auto_confirm_exact else '' }}> Auto-confirm exact title matches</label>
+  </section>
+
+  <section id="detection">
+    <h2>Detection and inference</h2>
+    <div class="field-grid">
+      <label>Detector
+        <select name="detector">
+          <option value="multipass" {{ 'selected' if settings.detector == 'multipass' else '' }}>Multipass CV (recommended)</option>
+          <option value="kumiko" {{ 'selected' if settings.detector == 'kumiko' else '' }}>Kumiko CV</option>
+          <option value="hybrid" {{ 'selected' if settings.detector == 'hybrid' else '' }}>Hybrid model + targeted CV</option>
+          <option value="model" {{ 'selected' if settings.detector == 'model' else '' }}>Bundled panel model</option>
+        </select>
+      </label>
+      <label>Inference backend
+        <select name="inference_backend">
+          <option value="onnx-cpu" {{ 'selected' if settings.inference_backend == 'onnx-cpu' else '' }}>ONNX Runtime CPU (default)</option>
+          <option value="ncnn-cpu" {{ 'selected' if settings.inference_backend == 'ncnn-cpu' else '' }}>NCNN CPU</option>
+          <option value="ncnn-vulkan" {{ 'selected' if settings.inference_backend == 'ncnn-vulkan' else '' }}>NCNN Vulkan</option>
+          <option value="auto" {{ 'selected' if settings.inference_backend == 'auto' else '' }}>Automatic</option>
+        </select>
+      </label>
+    </div>
+    <label class="check"><input type="checkbox" name="allow_software_vulkan" {{ 'checked' if settings.allow_software_vulkan else '' }}> Allow software Vulkan (Lavapipe)</label>
+    <label class="check"><input type="checkbox" name="inference_fallback_cpu" {{ 'checked' if settings.inference_fallback_cpu else '' }}> Fall back to CPU when the selected backend is unavailable</label>
+    <p class="muted small">The model and hybrid detectors use the bundled model. NCNN Vulkan needs an optional render device mapped to the container; no privileged mode or ROCm is used.</p>
+    <h2>Guided View framing</h2>
+    <label>Zoom framing policy
+      <select name="framing">
+        <option value="adaptive" {{ 'selected' if settings.framing == 'adaptive' else '' }}>Adaptive content-first framing (recommended)</option>
+        <option value="legacy" {{ 'selected' if settings.framing == 'legacy' else '' }}>Legacy uniform 1.2% context margin</option>
+      </select>
+    </label>
+    <p class="muted small">Adaptive starts at the detected panel and expands only where dialogue or captions cross the boundary. Re-exporting applies the change from cached detection without rerunning inference; manual viewport corrections are preserved.</p>
+  </section>
+
+  <section id="publication">
+    <h2>Publication and review</h2>
+    <label>Unresolved detection policy
+      <select name="review_policy">
+        <option value="require" {{ 'selected' if settings.review_policy == 'require' else '' }}>Require review before publishing KFX (default)</option>
+        <option value="warn" {{ 'selected' if settings.review_policy == 'warn' else '' }}>Publish with warnings</option>
+        <option value="full-page" {{ 'selected' if settings.review_policy == 'full-page' else '' }}>Safe full-page fallback for unresolved pages</option>
+      </select>
+    </label>
+    <p class="muted small">Series-level publication mode, review policy and aliases are edited on the series page in Library. Book-level overrides remain under the publication details advanced section.</p>
+  </section>
+
+  <section id="automation">
+    <h2>Automation</h2>
+    <p class="muted">Eligible existing books: {{ counts.eligible }} of {{ counts.books }}. Enabling full-library automation may queue ready publications.</p>
+    <label class="check"><input type="checkbox" name="automation_enabled" {{ 'checked' if settings.automation_enabled else '' }}> Automation enabled (discovery-only is the default)</label>
+    <label>Scan interval (seconds) <input type="number" min="5" name="scan_interval_seconds" value="{{ settings.scan_interval_seconds }}"></label>
+    {% for lib in libraries %}
+    <div class="field-grid">
+      <label>{{ lib.id }} default direction
+        <select name="direction_{{ lib.id }}">
+          <option value="rtl" {{ 'selected' if lib.default_direction == 'rtl' else '' }}>Right-to-left (manga)</option>
+          <option value="ltr" {{ 'selected' if lib.default_direction == 'ltr' else '' }}>Left-to-right (comic)</option>
+        </select>
+      </label>
+      <label>{{ lib.id }} automation
+        <select name="automation_{{ lib.id }}">
+          <option value="manual" {{ 'selected' if lib.automation == 'manual' else '' }}>Manual</option>
+          <option value="new" {{ 'selected' if lib.automation == 'new' else '' }}>New files only</option>
+          <option value="auto" {{ 'selected' if lib.automation == 'auto' else '' }}>All eligible (explicit activation)</option>
+        </select>
+      </label>
+    </div>
+    {% endfor %}
+    <label class="check"><input type="checkbox" name="confirm_full_library"> I confirm enabling full-library automation may queue the entire existing library.</label>
+  </section>
+
+  <section id="integrations">
+    <h2>CWA integration</h2>
+    <p class="muted">Optional KFX exchange with an administrator-owned CWA ingestion adapter. PanelForge writes only to the shared exchange; CWA remains the library writer. No CWA configuration or database is accessed.</p>
+    <label class="check"><input type="checkbox" name="cwa_enabled" {{ 'checked' if settings.cwa.enabled else '' }}> Enable CWA exchange handoff</label>
+    <label>Exchange directory <input name="cwa_exchange_dir" value="{{ settings.cwa.exchange_dir }}" placeholder="/exchange"></label>
+    <div class="field-grid">
+      <label>Retry interval (minutes) <input type="number" min="1" max="1440" name="cwa_retry_minutes" value="{{ settings.cwa.retry_minutes }}"></label>
+      <label>Max attempts <input type="number" min="1" max="50" name="cwa_max_attempts" value="{{ settings.cwa.max_attempts }}"></label>
+      <label>Readiness max age (hours) <input type="number" min="1" max="720" name="cwa_readiness_max_age_hours" value="{{ settings.cwa.readiness_max_age_hours }}"></label>
+    </div>
+    <p class="muted small">
+      Adapter: {{ badge('ok','ready') if cwa_status.readiness.adapter_ready else badge('warn','not ready') }}.
+      Exchange mounted: {{ 'yes' if cwa_status.readiness.exchange_exists else 'no' }}.
+      Handoffs: pending {{ cwa_status.counts.pending }}, submitted {{ cwa_status.counts.submitted }}, confirmed {{ cwa_status.counts.confirmed }}, uncertain {{ cwa_status.counts.uncertain }}, failed {{ cwa_status.counts.failed }}.
+    </p>
+    <a class="button small secondary" href="/activity?tab=deliveries">Manage deliveries in Activity</a>
+  </section>
+
+  {% if writable %}<div class="form-actions"><button type="submit">Save settings</button></div>{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
 </form>
-<form class="panel" method="post" action="/ui/cwa/submit-completed">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-<h2>Submit existing completed books to CWA</h2>
-<p>Writes sidecars and copies already-published KFX files to CWA. This does not rerun detection or conversion.</p>
-<label><input type="checkbox" name="confirm"> I understand this submits existing completed books.</label>
-{% if writable %}<button>Submit completed books</button>{% else %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% endif %}
-</form>
-<form class="panel" method="post" action="/ui/books/reexport">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-<h2>Apply framing to existing books</h2>
-<p>Re-export converted books using cached detection where the cache is valid and the current framing policy. This does not force redetection or inference; a stale detector cache may still be rebuilt. Manual viewport overrides remain in place. Eligible books: {{ reexport_count }}.</p>
-<label><input type="checkbox" name="confirm"> I understand this queues {{ reexport_count }} cached re-export job(s).</label>
-{% if writable and reexport_count %}<button>Queue cached re-exports</button>{% elif not writable %}<p class="muted">Writes are disabled: log in as administrator first.</p>{% else %}<p class="muted">No converted books with cached detection yet.</p>{% endif %}
-</form>
-<p><a class="button small" href="/settings/series">Series policies and aliases</a> <a class="button small" href="/settings/security">Security settings</a></p>
+<p><a class="button small secondary" href="/settings/series">Series policies and aliases</a> <a class="button small secondary" href="/settings/security">Security settings</a> <a class="button small secondary" href="/settings/system">System</a></p>
 {% endblock %}

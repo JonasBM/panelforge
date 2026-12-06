@@ -14,6 +14,24 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC15 unified publication Library (2026-12-06):** Library is now the
+  primary series-first publication interface (cover grid plus compact list),
+  with Publications, Source archives, Exceptions and Series settings per
+  series. Physical, virtual and legacy/manual publications share one catalog;
+  unconverted virtual volumes are visible before commit. The planner remains
+  the backend identity/coverage authority with no second persistent
+  projection; page renders use cached provider data only. All queue paths
+  (Library, API, scanner automation, retries, re-export, redetection, editor)
+  go through `service/publications.py` and its process lock plus the existing
+  atomic queue insert. Per-series volume-first/chapter-first mode is stored by
+  migration v6. Publication details use compact Summary/Pages/Sources/
+  Metadata/Activity tabs with paginated pages and events; review, coverage,
+  conversion and CWA states are independent; primary actions are Review,
+  Download or Convert, with technical actions secondary. Plan is removed from
+  top-level navigation; System is under Settings and CWA delivery management
+  is under Activity. See decision 0023 and
+  `docs/release-0.1.0-rc.15.md`. Release sequencing note: the repository has no
+  RC14 commit/tag; the RC14 CWA confirmation fix was not touched.
 - **RC13 virtual publication fixes (2026-12-05):** virtual volumes now use the
   shared physical metadata pipeline with planner volume identity (title,
   series, volume, edition, language) and provider enrichment; OPF includes

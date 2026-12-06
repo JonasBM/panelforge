@@ -1,0 +1,30 @@
+{% macro badge(tone, label) -%}
+<span class="badge badge-{{ tone or 'muted' }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro state_badge(state) -%}
+<span class="state state-{{ state }}">{{ state|replace('_', ' ') }}</span>
+{%- endmacro %}
+
+{% macro pager(prev_url, next_url, page, pages, total, label='items') -%}
+{% if pages > 1 or total %}
+<nav class="pager" aria-label="Pagination">
+  <span class="muted small">Page {{ page }} of {{ pages }} · {{ total }} {{ label }}</span>
+  {% if prev_url %}<a class="button small secondary" href="{{ prev_url }}">Previous</a>{% endif %}
+  {% if next_url %}<a class="button small secondary" href="{{ next_url }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{%- endmacro %}
+
+{% macro empty(title, message, action_url='', action_label='') -%}
+<div class="empty-state">
+  <div class="empty-mark" aria-hidden="true">▤</div>
+  <h3>{{ title }}</h3>
+  <p class="muted">{{ message }}</p>
+  {% if action_url %}<a class="button" href="{{ action_url }}">{{ action_label }}</a>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro publication_link(item, library_id, series) -%}
+<a href="/library/publications/{{ item.logical_id }}">{{ item.title }}</a>
+{%- endmacro %}

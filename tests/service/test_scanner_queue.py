@@ -6,6 +6,7 @@ from panelforge.service.db import Database
 from panelforge.service.scanner import scan_once
 from panelforge.service.settings import LibraryConfig
 from panelforge.service.worker import process_next
+from tests.conftest import make_archive
 from tests.service.conftest import make_cbz
 
 
@@ -41,25 +42,31 @@ def test_manual_conversion_publication(env):
     assert env.db.get_job(job_id)["state"] in {"completed", "completed_with_warnings"}
 
 
-def test_new_files_only_policy(env):
+def test_new_files_only_policy_queues_ready_publications(env):
     env.settings.automation_enabled = True
     env.settings.libraries[0].automation = "new"
     env.settings.libraries[0].automation_since_ns = time.time_ns()
     env.db.sync_libraries(env.settings.libraries)
-    make_cbz(env.library / "Test Series - Ch. 002.cbz", marker=2)
+    make_archive(env.library, name="Test Series - Vol. 002.cbz",
+                 pages=2, comicinfo=False)
     summary = scan_once(env.settings, env.db)
     assert summary.new_books == 1 and summary.queued == 1
     first = env.book("Test Series - Ch. 001.cbz")
     assert first["job_state"] == "discovered"
-    second = env.book("Test Series - Ch. 002.cbz")
+    second = env.db.find_book("manga", "Test Series - Vol. 002.cbz")
     assert second["job_state"] == "queued"
 
 
-def test_auto_policy_queues_existing(env):
+def test_auto_policy_queues_existing_ready_publications(env):
+    make_archive(env.library, name="Test Series - Vol. 003.cbz",
+                 pages=2, comicinfo=False)
     env.settings.automation_enabled = True
     env.settings.libraries[0].automation = "auto"
     scan_once(env.settings, env.db)
-    assert env.book()["job_state"] == "queued"
+    volume = env.db.find_book("manga", "Test Series - Vol. 003.cbz")
+    assert volume["job_state"] == "queued"
+    # The standalone chapter is ambiguous and must not be queued.
+    assert env.book()["job_state"] == "discovered"
 
 
 def test_source_change_marks_outdated(env):

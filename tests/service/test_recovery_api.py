@@ -83,8 +83,8 @@ def test_settings_and_book_pages_render_framing_status(env):
     settings_page = client.get("/settings", headers=headers)
     assert settings_page.status_code == 200
     assert "Guided View framing" in settings_page.text
-    assert "Apply framing to existing books" in settings_page.text
-    book_page = client.get(f"/books/{book['id']}", headers=headers)
+    assert "CWA integration" in settings_page.text
+    book_page = client.get(f"/books/{book['id']}?tab=metadata", headers=headers)
     assert book_page.status_code == 200
     assert "Guided View framing" in book_page.text
     assert "adaptive" in book_page.text
@@ -186,7 +186,7 @@ def test_backup_and_reopen(env, tmp_path):
     destination = tmp_path / "backup.db"
     env.db.backup(destination)
     conn = Database(destination)
-    assert conn.migrate() == 5
+    assert conn.migrate() == 6
     assert conn.overview_counts()["books"] == 1
 
 
@@ -214,8 +214,10 @@ def test_api_reads_and_write_auth(env):
         assert c.get("/api/books").status_code == 200
         assert c.get("/api/books", headers=_basic("secret")).status_code == 200
         r = c.post(f"/api/books/{env.book()['id']}/convert", headers=_basic("secret"))
-        assert r.status_code == 200
-        assert r.json()["job_id"]
+        # A standalone chapter without a ready publication is rejected by the
+        # single conversion authority rather than queued directly.
+        assert r.status_code == 400
+        assert "not ready" in r.json()["detail"]
 
 
 def test_api_download_and_path_safety(env):

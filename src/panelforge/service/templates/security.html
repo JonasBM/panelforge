@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Security — PanelForge{% endblock %}
 {% block content %}
-<p><a href="/settings">← Settings</a></p>
+<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/settings">Settings</a><span aria-hidden="true">/</span><span>Security</span></nav>
 <h1>Security</h1>
 <div class="panel">
 {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
 {% if not admin_exists %}
-<p class="muted">No administrator account exists. Administrator password policy is unavailable while legacy token authentication is active.</p>
+<p class="muted">No administrator account exists. Complete first-run setup before changing the password policy.</p>
 {% else %}
 <form method="post" action="/ui/settings/security">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">

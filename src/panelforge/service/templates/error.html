@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ error_title or 'Error' }} — PanelForge{% endblock %}
+{% block content %}
+<div class="empty-state">
+  <div class="empty-mark" aria-hidden="true">!</div>
+  <h1>{{ error_title or 'Something went wrong' }}</h1>
+  <p class="muted">{{ error_message or 'The requested page could not be shown.' }}</p>
+  <a class="button" href="/">Back to overview</a>
+</div>
+{% endblock %}

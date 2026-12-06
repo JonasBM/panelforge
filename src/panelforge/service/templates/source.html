@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, empty %}
+{% block title %}{{ book.relative_path }} — Source — PanelForge{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ return_to }}">Back</a><span aria-hidden="true">/</span>
+  {% if publication %}<a href="/library/series/{{ publication.sources[0].library_id|urlencode }}/{{ publication.series|urlencode }}">{{ publication.series }}</a><span aria-hidden="true">/</span>{% endif %}
+  <span>Source</span>
+</nav>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Source archive · read-only</p>
+    <h1>{{ book.relative_path }}</h1>
+    <p class="muted">{{ book.library_id }} · {{ book.series or 'No series' }} · {{ book.volume or 'no volume' }} / {{ book.chapter or 'no chapter' }}</p>
+  </div>
+  <div class="actions">
+    {% if publication %}<a class="button" href="/library/publications/{{ publication.logical_id }}?return_to={{ current_url|urlencode }}">Open publication</a>{% endif %}
+    {% if book.output_exists %}<a class="button secondary" href="/api/books/{{ book.id }}/download">Download existing KFX</a>{% endif %}
+  </div>
+</div>
+
+{% if suppression %}
+<div class="callout warn" role="status">
+  <strong>Suppressed source.</strong> {{ suppression.reason }}. This archive is inspectable but does not expose a conversion action that bypasses publication eligibility.
+</div>
+{% endif %}
+
+<div class="stat-grid">
+  <div class="stat"><span class="stat-label">State</span><strong class="small">{{ book.job_state|replace('_',' ') }}</strong></div>
+  <div class="stat"><span class="stat-label">Availability</span><strong class="small">{{ book.availability }}</strong></div>
+  <div class="stat"><span class="stat-label">Pages</span><strong>{{ book.page_count or '—' }}</strong></div>
+  <div class="stat"><span class="stat-label">Direction</span><strong class="small">{{ book.direction }}</strong></div>
+</div>
+
+<div class="row">
+  <div class="panel">
+    <h2>Archive status</h2>
+    <table class="kv">
+      <tr><th>Review</th><td>{{ badge('warn' if book.review_severity == 'blocking' else 'info' if book.review_severity == 'advisory' else 'muted', book.review_severity) }} {{ book.review_reasons|join(', ') }}</td></tr>
+      <tr><th>Output</th><td class="mono small">{{ book.output_relpath or '—' }}</td></tr>
+      <tr><th>Output SHA-256</th><td class="mono small">{{ book.output_sha256 or '—' }}</td></tr>
+      <tr><th>Source SHA-256</th><td class="mono small">{{ book.source_sha256 or '—' }}</td></tr>
+      <tr><th>Detector</th><td class="mono small">{{ book.detector_version or '—' }}</td></tr>
+      <tr><th>Exporter</th><td class="mono small">{{ book.exporter_version or '—' }}</td></tr>
+      <tr><th>Logical publication</th><td class="mono small">{{ logical.logical_id if logical else '—' }}</td></tr>
+    </table>
+    {% if book.metadata_relpath %}
+    <div class="actions">
+      <a class="button small secondary" href="/books/{{ book.id }}/gallery?return_to={{ current_url|urlencode }}">Page gallery</a>
+      <a class="button small secondary" href="/books/{{ book.id }}/edit?return_to={{ current_url|urlencode }}">Visual editor</a>
+      <a class="button small secondary" href="/api/books/{{ book.id }}/panels">Panel JSON</a>
+      <a class="button small secondary" href="/api/books/{{ book.id }}/audit">Audit archive</a>
+    </div>
+    {% endif %}
+  </div>
+  <div class="panel">
+    <h2>Metadata</h2>
+    {% if metadata and metadata.fields %}
+    <table class="kv">
+      {% for key in ['title','series','volume','chapter','authors','language','publisher'] %}
+      {% set field = metadata.fields.get(key) %}
+      {% if field %}
+      <tr><th>{{ key|capitalize }}</th><td>{{ field.value|join(', ') if field.value is sequence and field.value is not string else (field.value or '—') }}</td></tr>
+      {% endif %}
+      {% endfor %}
+    </table>
+    {% else %}<p class="muted">No resolved metadata recorded.</p>{% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Recent events</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">When</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Message</th></tr></thead>
+    <tbody>
+    {% for event in events %}
+    <tr><td class="nowrap">{{ event.created_at|fmt_ts }}</td><td>{{ badge('bad' if event.level == 'error' else 'warn' if event.level == 'warning' else 'muted', event.level) }}</td><td>{{ event.event }}</td><td class="small">{{ event.message or '' }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No events.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

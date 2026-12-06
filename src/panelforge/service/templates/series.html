@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, pager, empty %}
+{% block title %}{{ series }} — PanelForge{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ return_to }}">Library</a><span aria-hidden="true">/</span><span>{{ series }}</span>
+</nav>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">{{ library_id }}</p>
+    <h1 class="long-title">{{ series }}</h1>
+    <div class="badge-row">
+      {{ badge('info' if mode == 'chapter' else 'muted', 'chapter-first' if mode == 'chapter' else 'volume-first') }}
+      {{ badge('muted', counts.publications ~ ' publications') }}
+      {{ badge('ok', counts.ready ~ ' ready') }}
+      {% if counts.blocking %}{{ badge('warn', counts.blocking ~ ' review required') }}{% endif %}
+      {% if counts.exceptions %}{{ badge('warn', counts.exceptions ~ ' exceptions') }}{% endif %}
+      {% if counts.delivered %}{{ badge('ok', counts.delivered ~ ' delivered') }}{% endif %}
+    </div>
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="{{ series_url(library_id, series) }}?tab=exceptions&return_to={{ return_to|urlencode }}">Coverage exceptions</a>
+  </div>
+</div>
+
+<nav class="tabs" aria-label="Series sections">
+  <a href="{{ series_url(library_id, series) }}?tab=publications&return_to={{ return_to|urlencode }}" class="{{ 'active' if tab == 'publications' else '' }}">Publications</a>
+  <a href="{{ series_url(library_id, series) }}?tab=sources&return_to={{ return_to|urlencode }}" class="{{ 'active' if tab == 'sources' else '' }}">Source archives <span class="tab-count">{{ source_total }}</span></a>
+  <a href="{{ series_url(library_id, series) }}?tab=exceptions&return_to={{ return_to|urlencode }}" class="{{ 'active' if tab == 'exceptions' else '' }}">Exceptions <span class="tab-count">{{ exception_total }}</span></a>
+  <a href="{{ series_url(library_id, series) }}?tab=settings&return_to={{ return_to|urlencode }}" class="{{ 'active' if tab == 'settings' else '' }}">Series settings</a>
+</nav>
+
+{% if tab == 'publications' %}
+<form class="filter-bar" method="get" action="{{ series_url(library_id, series) }}" role="search">
+  <input type="hidden" name="tab" value="publications">
+  <input type="hidden" name="return_to" value="{{ return_to }}">
+  <label>Status
+    <select name="state">
+      {% for value, label in [('all','Any status'),('ready','Ready'),('review','Review required'),('published','Published'),('delivered','Delivered'),('exceptions','Exceptions')] %}
+      <option value="{{ value }}" {{ 'selected' if state == value else '' }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="grow">Search <input type="search" name="q" value="{{ q }}" placeholder="Volume, chapter or source path"></label>
+  <label>Sort
+    <select name="sort">
+      <option value="volume" {{ 'selected' if sort == 'volume' else '' }}>Volume/chapter (numeric)</option>
+      <option value="title" {{ 'selected' if sort == 'title' else '' }}>Title</option>
+      <option value="state" {{ 'selected' if sort == 'state' else '' }}>State</option>
+    </select>
+  </label>
+  <input type="hidden" name="per_page" value="{{ per_page }}">
+  <button type="submit">Filter</button>
+  <a class="button secondary" href="{{ series_url(library_id, series) }}?tab=publications">Clear</a>
+</form>
+
+{% if items %}
+<form id="series-bulk" method="post" action="/ui/library/bulk"
+      data-filtered="{{ filtered_total }}" data-all="{{ all_total }}"
+      data-queueable="{{ queueable_total }}" data-reexportable="{{ reexportable_total }}"
+      data-downloadable="{{ downloadable_total }}"
+      data-filtered-queueable="{{ filtered_queueable_total }}"
+      data-filtered-reexportable="{{ filtered_reexportable_total }}"
+      data-filtered-downloadable="{{ filtered_downloadable_total }}">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="return_to" value="{{ current_url }}">
+  <input type="hidden" name="library_id" value="{{ library_id }}">
+  <input type="hidden" name="series" value="{{ series }}">
+  <input type="hidden" name="state" value="{{ state }}">
+  <input type="hidden" name="q" value="{{ q }}">
+  <div class="bulk-bar">
+    <span class="muted small" id="selection-count" data-selection-count>0 selected on this page</span>
+    <fieldset class="scope-picker">
+      <legend>Apply to</legend>
+      <label><input type="radio" name="scope" value="page" checked> <span>Current page</span></label>
+      <label><input type="radio" name="scope" value="filtered"> <span>All filtered <span class="muted">({{ filtered_total }})</span></span></label>
+      <label><input type="radio" name="scope" value="all"> <span>All eligible in series <span class="muted">({{ queueable_total }} ready · {{ reexportable_total }} existing · {{ downloadable_total }} downloadable)</span></span></label>
+    </fieldset>
+    <select name="bulk_action" aria-label="Bulk action">
+      <option value="queue">Queue / convert</option>
+      <option value="reexport">Re-export</option>
+      <option value="download">Download KFX</option>
+    </select>
+    <button type="submit">Apply to selection</button>
+  </div>
+</form>
+
+<div class="table-wrap">
+<table class="publication-table">
+  <caption class="sr-only">Publications in {{ series }}</caption>
+  <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Volume / chapter</th><th scope="col">Source</th><th scope="col">Pages</th><th scope="col">Coverage</th><th scope="col">Conversion</th><th scope="col">Review</th><th scope="col">CWA</th><th scope="col">Actions</th></tr></thead>
+  <tbody>
+  {% for item in items %}
+  {% set statuses = item.statuses %}
+  <tr class="{{ 'row-muted' if not item.ready and not item.book_id else '' }}">
+    <td>
+      {% if item.ready or item.output_url %}
+      <input type="checkbox" name="logical_id" value="{{ item.logical_id }}" form="series-bulk" aria-label="Select {{ item.display_label }}">
+      {% else %}
+      <span class="muted small" title="Not ready or no output">—</span>
+      {% endif %}
+    </td>
+    <td>
+      <a class="strong-link pub-label" href="/library/publications/{{ item.logical_id }}?return_to={{ current_url|urlencode }}">{{ item.display_label }}</a>
+      <div class="muted small">
+        {% if item.edition %}{{ item.edition }}{% endif %}
+        {% if item.language %}{% if item.edition %} · {% endif %}{{ item.language }}{% endif %}
+        {{ ' · ' if item.edition or item.language else '' }}{{ item.page_count }} pages
+      </div>
+      {% if item.source_changed %}<div class="small warn-text">Source membership changed; published revision preserved.</div>{% endif %}
+      {% if item.reasons %}
+      <details class="why">
+        <summary>Why?</summary>
+        <ul>{% for reason in item.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
+      <div class="mobile-status badge-row">
+        {{ badge('info' if item.kind == 'virtual_volume' else 'muted', item.source_type) }}
+        {{ badge(statuses.coverage.tone, statuses.coverage.label) }}
+        {{ badge(statuses.conversion.tone, statuses.conversion.label) }}
+        {{ badge(statuses.review.tone, statuses.review.label) }}
+        {{ badge(statuses.delivery.tone, statuses.delivery.label) }}
+      </div>
+    </td>
+    <td>
+      {{ badge('info' if item.kind == 'virtual_volume' else 'muted', item.source_type) }}
+      <div class="muted small">{{ item.source_count }} archive{{ '' if item.source_count == 1 else 's' }}</div>
+    </td>
+    <td>{{ item.page_count }}</td>
+    <td>{{ badge(statuses.coverage.tone, statuses.coverage.label) }}</td>
+    <td>{{ badge(statuses.conversion.tone, statuses.conversion.label) }}</td>
+    <td>{{ badge(statuses.review.tone, statuses.review.label) }}</td>
+    <td>{{ badge(statuses.delivery.tone, statuses.delivery.label) }}</td>
+    <td class="actions-cell">
+      {% if statuses.review.status == 'blocking' and item.book_id %}
+        <a class="button small" href="/books/{{ item.book_id }}/gallery?severity=review&return_to={{ current_url|urlencode }}">Review</a>
+        {% if item.output_url %}<a class="button small secondary" href="{{ item.output_url }}">Download</a>{% endif %}
+      {% elif item.output_url %}
+        <a class="button small" href="{{ item.output_url }}">Download</a>
+      {% elif item.ready and writable %}
+        <form method="post" action="/ui/publications/{{ item.logical_id }}/queue">
+          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <input type="hidden" name="action" value="convert">
+          <input type="hidden" name="return_to" value="{{ current_url }}">
+          <button class="small" type="submit">Convert</button>
+        </form>
+      {% else %}
+        <a class="button small secondary" href="/library/publications/{{ item.logical_id }}?return_to={{ current_url|urlencode }}">Open</a>
+      {% endif %}
+      <a class="button small secondary" href="/library/publications/{{ item.logical_id }}?return_to={{ current_url|urlencode }}">Details</a>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ pager(prev_url, next_url, page, pages, total, 'publications') }}
+{% else %}
+{{ empty('No publications in this view', 'The planned publications may be filtered out, or the series has no material yet. Clear the filter or inspect source archives.', series_url(library_id, series) ~ '?tab=publications', 'Clear view') }}
+{% endif %}
+
+{% elif tab == 'sources' %}
+<p class="muted">Source archives are read-only and inspectable. Suppressed and alternate sources never expose an ordinary conversion action.</p>
+{% if source_rows %}
+<div class="table-wrap">
+<table>
+  <caption class="sr-only">Source archives</caption>
+  <thead><tr><th scope="col">Source</th><th scope="col">Role</th><th scope="col">Publication</th><th scope="col">Pages</th><th scope="col">Reason</th><th scope="col">Inspect</th></tr></thead>
+  <tbody>
+  {% for row in source_rows %}
+  <tr>
+    <td class="mono small">{{ row.source.relative_path }}</td>
+    <td>{{ badge('warn' if row.role in ['suppressed','unplanned'] else 'muted', row.role) }}</td>
+    <td>{% if row.publication %}<a href="/library/publications/{{ row.publication.logical_id }}?return_to={{ current_url|urlencode }}">{{ row.publication.display_label }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{{ row.source.page_count or '' }}</td>
+    <td class="small">{{ row.reason or '' }}</td>
+    <td><a class="button small secondary" href="/library/sources/{{ row.source.book_id }}?return_to={{ current_url|urlencode }}">Inspect source</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ pager(source_prev_url, source_next_url, source_page, source_pages, source_total, 'sources') }}
+{% else %}
+{{ empty('No source archives listed', 'No plan sources were available for this series.') }}
+{% endif %}
+
+{% elif tab == 'exceptions' %}
+<p class="muted">Incomplete, ambiguous, overlapping or unplanned sources. These publications cannot enter the queue until coverage resolves.</p>
+{% if exceptions %}
+<div class="table-wrap">
+<table>
+  <caption class="sr-only">Coverage exceptions</caption>
+  <thead><tr><th scope="col">Publication / source</th><th scope="col">State</th><th scope="col">Reason</th><th scope="col">Sources</th></tr></thead>
+  <tbody>
+  {% for row in exceptions %}
+  <tr>
+    <td>
+      {% if row.publication %}<a class="strong-link" href="/library/publications/{{ row.publication.logical_id }}?return_to={{ current_url|urlencode }}">{{ row.publication.display_label }}</a>
+      {% else %}{{ row.title }}{% endif %}
+      <div class="muted small">{{ row.membership|replace('_', ' ') }}</div>
+    </td>
+    <td>{{ badge('warn', row.membership|replace('_', ' ')) }}</td>
+    <td class="small">{{ row.reasons|join('; ') or 'Coverage is not ready' }}</td>
+    <td class="small">
+      {% for source in row.sources %}
+      <div><a href="/library/sources/{{ source.book_id }}?return_to={{ current_url|urlencode }}">{{ source.relative_path }}</a></div>
+      {% else %}<span class="muted">—</span>{% endfor %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ pager(exception_prev_url, exception_next_url, exception_page, exception_pages, exception_total, 'exceptions') }}
+{% else %}
+{{ empty('No coverage exceptions', 'Every planned publication in this series is currently ready.') }}
+{% endif %}
+
+{% else %}
+<div class="row">
+  <div class="panel">
+    <h2>Publication organization</h2>
+    <p class="muted">Volume-first prefers a complete volume archive and suppresses overlapping chapters. Chapter-first publishes each chapter as its own publication. The choice is saved for this series and used by planning and automation.</p>
+    <form method="post" action="/ui/series/settings" class="stack">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="library_id" value="{{ library_id }}">
+      <input type="hidden" name="series" value="{{ series }}">
+      <input type="hidden" name="return_to" value="{{ current_url }}">
+      <label>Publication mode
+        <select name="publication_mode">
+          <option value="volume" {{ 'selected' if mode == 'volume' else '' }}>Volume-first (prefer complete volumes)</option>
+          <option value="chapter" {{ 'selected' if mode == 'chapter' else '' }}>Chapter-first (publish each chapter)</option>
+        </select>
+      </label>
+      <label>Review policy
+        <select name="policy">
+          <option value="inherit" {{ 'selected' if review_policy == 'inherit' else '' }}>Inherit global setting</option>
+          {% for policy in ['require','warn','full-page'] %}<option value="{{ policy }}" {{ 'selected' if review_policy == policy else '' }}>{{ policy }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if writable %}<button type="submit">Save series settings</button>{% else %}<p class="muted">Writes are disabled. Log in as administrator.</p>{% endif %}
+    </form>
+  </div>
+  <div class="panel">
+    <h2>Aliases</h2>
+    <p class="muted">Aliases collapse variant series names into this canonical series. Existing books are updated immediately; future scans resolve them automatically.</p>
+    <table>
+      <thead><tr><th scope="col">Alias</th><th scope="col">Canonical</th></tr></thead>
+      <tbody>
+      {% for row in aliases %}<tr><td>{{ row.alias }}</td><td>{{ row.canonical }}</td></tr>
+      {% else %}<tr><td colspan="2" class="muted">No aliases for this series.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <form method="post" action="/ui/series/alias" class="stack">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="library_id" value="{{ library_id }}">
+      <input type="hidden" name="canonical" value="{{ series }}">
+      <input type="hidden" name="return_to" value="{{ current_url }}">
+      <label>Add alias <input name="alias" placeholder="Variant series name" required></label>
+      {% if writable %}<button type="submit" class="secondary">Add alias</button>{% endif %}
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

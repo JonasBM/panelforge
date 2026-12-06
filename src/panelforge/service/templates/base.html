@@ -8,37 +8,51 @@
   <link rel="icon" type="image/png" href="/static/favicon.png">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="topbar">
   <a class="brand" href="/"><img class="brand-logo" src="/static/panelforge-icon.png" alt="">PanelForge</a>
-  <nav>
-    <a href="/" class="{{ 'active' if active == 'overview' else '' }}">Overview</a>
-    <a href="/library" class="{{ 'active' if active == 'library' else '' }}">Library</a>
-    <a href="/plan" class="{{ 'active' if active == 'plan' else '' }}">Plan</a>
-    <a href="/queue" class="{{ 'active' if active == 'queue' else '' }}">Queue</a>
-    <a href="/review" class="{{ 'active' if active == 'review' else '' }}">Review</a>
-    <a href="/history" class="{{ 'active' if active == 'history' else '' }}">History</a>
-    <a href="/settings" class="{{ 'active' if active == 'settings' else '' }}">Settings</a>
-    <a href="/system" class="{{ 'active' if active == 'system' else '' }}">System</a>
+  <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-navigation">
+    <span class="sr-only">Toggle navigation</span><span aria-hidden="true">☰</span>
+  </button>
+  <nav id="primary-navigation" class="mainnav" aria-label="Primary navigation">
+    <a href="/" class="{{ 'active' if active == 'overview' else '' }}" {% if active == 'overview' %}aria-current="page"{% endif %}>Overview</a>
+    <a href="/library" class="{{ 'active' if active == 'library' else '' }}" {% if active == 'library' %}aria-current="page"{% endif %}>Library</a>
+    <a href="/queue" class="{{ 'active' if active == 'queue' else '' }}" {% if active == 'queue' %}aria-current="page"{% endif %}>Queue</a>
+    <a href="/review" class="{{ 'active' if active == 'review' else '' }}" {% if active == 'review' %}aria-current="page"{% endif %}>Review</a>
+    <a href="/activity" class="{{ 'active' if active == 'activity' else '' }}" {% if active == 'activity' %}aria-current="page"{% endif %}>Activity</a>
+    <a href="/settings" class="{{ 'active' if active == 'settings' else '' }}" {% if active == 'settings' %}aria-current="page"{% endif %}>Settings</a>
   </nav>
   <div class="topmeta">
-    <span>v{{ version }}</span>
+    <span class="topmeta-version">v{{ version }}</span>
     {% if session_user %}
       <span class="badge">{{ session_user }}</span>
       <a href="/account/password">Account</a>
-      <form method="post" action="/logout">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small" type="submit">Log out</button></form>
+      <form method="post" action="/logout" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small secondary" type="submit">Log out</button>
+      </form>
     {% elif auth_required %}
       <a class="button small" href="/login">Log in</a>
     {% else %}
       <span class="badge warn">read-only</span>
     {% endif %}
-    <span class="muted">last scan: {{ last_scan or 'never' }}</span>
+    <span class="muted small topmeta-scan">last scan: {{ last_scan or 'never' }}</span>
   </div>
 </header>
-{% if msg %}<div class="flash">{{ msg }}</div>{% endif %}
-<main>
+{% if msg %}<div class="flash" role="status">{{ msg }}</div>{% endif %}
+<main id="main">
 {% block content %}{% endblock %}
 </main>
 <footer>PanelForge {{ version }} — native Kindle KFX Guided View</footer>
+<dialog id="confirm-dialog" class="dialog">
+  <form method="dialog">
+    <h2>Confirm action</h2>
+    <p id="confirm-message">Are you sure?</p>
+    <div class="actions">
+      <button value="cancel" class="secondary">Cancel</button>
+      <button value="confirm" class="danger">Continue</button>
+    </div>
+  </form>
+</dialog>
+<script src="/static/ui.js"></script>
 </body>
 </html>

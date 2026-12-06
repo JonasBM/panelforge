@@ -1,47 +1,94 @@
 {% extends "base.html" %}
+{% from "_macros.html" import pager, empty, badge %}
 {% block title %}Queue — PanelForge{% endblock %}
 {% block content %}
-<h1>Queue</h1>
-<p>Queued: {{ counts.queued }} · Active: {{ counts.active }} · Failed: {{ counts.failed }} · Worker: <strong>{{ 'paused' if paused else 'running' }}</strong></p>
-{% if writable %}
-<div class="actions">
-  <form method="post" action="/ui/scan">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button>Scan now</button></form>
-  <form method="post" action="/ui/queue/pause">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="paused" value="{{ '0' if paused else '1' }}"><button>{{ 'Resume' if paused else 'Pause' }}</button></form>
-  <form method="post" action="/ui/queue/clear">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button>Clear completed/finished jobs</button></form>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Work in progress</p>
+    <h1>Queue</h1>
+    <p class="muted">Active conversions and queued publications. Terminal jobs and full event history live in Activity.</p>
+  </div>
+  <div class="actions">
+    {% if writable %}
+    <form method="post" action="/ui/scan"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">Scan now</button></form>
+    <form method="post" action="/ui/queue/pause">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="paused" value="{{ '0' if paused else '1' }}">
+      <button class="secondary" type="submit">{{ 'Resume worker' if paused else 'Pause worker' }}</button>
+    </form>
+    {% endif %}
+    <a class="button secondary" href="/activity">Open Activity</a>
+  </div>
 </div>
-{% endif %}
+
+<div class="summary-strip">
+  <span>Queued <strong>{{ counts.queued }}</strong></span>
+  <span>Active <strong>{{ counts.active }}</strong></span>
+  <span>Failed <strong>{{ counts.failed }}</strong></span>
+  <span>Worker {{ badge('ok','running') if not paused else badge('warn','paused') }}</span>
+</div>
+
+<nav class="tabs" aria-label="Queue views">
+  <a href="/queue?view=active" class="{{ 'active' if view == 'active' else '' }}">Active work</a>
+  <a href="/queue?view=all" class="{{ 'active' if view == 'all' else '' }}">Recent terminal</a>
+</nav>
+
+<form class="filter-bar" method="get" action="/queue">
+  <input type="hidden" name="view" value="{{ view }}">
+  <label>State
+    <select name="state">
+      <option value="">Any state</option>
+      {% for value in ['queued','detecting','exporting','validating','publishing','completed','completed_with_warnings','needs_review','failed','cancelled'] %}
+      <option value="{{ value }}" {{ 'selected' if state == value else '' }}>{{ value|replace('_',' ') }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <input type="hidden" name="per_page" value="{{ per_page }}">
+  <button type="submit">Filter</button>
+  <a class="button secondary" href="/queue?view={{ view }}">Clear</a>
+</form>
+
+{% if jobs %}
+<div class="table-wrap">
 <table>
-<thead><tr><th>Job</th><th>Book</th><th>State</th><th>Stage</th><th>Progress</th><th>Attempts</th><th>Error</th><th></th></tr></thead>
-<tbody>
-{% for j in jobs %}
-<tr>
-  <td>{{ j.id }}</td>
-  <td><a href="/books/{{ j.book_id }}">{{ j.title or j.relative_path }}</a></td>
-  <td><span class="state state-{{ j.state }}">{{ j.state }}</span></td>
-  <td>{{ j.stage or '' }}{% if j.message %}<div class="muted small">{{ j.message }}</div>{% endif %}</td>
-  <td>{{ (j.progress * 100)|round(0) }}%</td>
-  <td>{{ j.attempts }}/{{ j.max_attempts }}</td>
-  <td class="small">{{ j.error or '' }}</td>
-  <td>
-    {% if writable and j.state == 'queued' %}
-    <form method="post" action="/ui/jobs/{{ j.id }}/priority" style="display:inline">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="delta" value="1"><button class="small" title="raise priority">↑</button></form>
-    <form method="post" action="/ui/jobs/{{ j.id }}/priority" style="display:inline">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="delta" value="-1"><button class="small" title="lower priority">↓</button></form>
-    {% endif %}
-    {% if writable and j.state in ['queued','detecting','exporting','validating','publishing'] %}
-    <form method="post" action="/ui/jobs/{{ j.id }}/cancel">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small danger">Cancel</button></form>
-    {% elif writable and j.state in ['failed','cancelled','interrupted'] %}
-    <form method="post" action="/ui/jobs/{{ j.id }}/retry">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small">Retry</button></form>
-    {% endif %}
-  </td>
-</tr>
-{% else %}<tr><td colspan="8" class="muted">Queue is empty.</td></tr>{% endfor %}
-</tbody></table>
+  <caption class="sr-only">Queue jobs</caption>
+  <thead><tr><th scope="col">Job</th><th scope="col">Book</th><th scope="col">State</th><th scope="col">Stage</th><th scope="col">Progress</th><th scope="col">Attempts</th><th scope="col">Error</th><th scope="col">Actions</th></tr></thead>
+  <tbody>
+  {% for job in jobs %}
+  <tr>
+    <td>{{ job.id }}</td>
+    <td><a href="/books/{{ job.book_id }}">{{ job.title or job.relative_path }}</a></td>
+    <td><span class="state state-{{ job.state }}">{{ job.state|replace('_',' ') }}</span></td>
+    <td>{{ job.stage or '' }}{% if job.message %}<div class="muted small">{{ job.message }}</div>{% endif %}</td>
+    <td>{{ (job.progress * 100)|round(0) }}%</td>
+    <td>{{ job.attempts }}/{{ job.max_attempts }}</td>
+    <td class="small">{{ job.error or '' }}</td>
+    <td class="actions-cell">
+      {% if writable and job.state == 'queued' %}
+      <form method="post" action="/ui/jobs/{{ job.id }}/priority" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="delta" value="1"><button class="small secondary" title="Raise priority">↑</button></form>
+      <form method="post" action="/ui/jobs/{{ job.id }}/priority" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="delta" value="-1"><button class="small secondary" title="Lower priority">↓</button></form>
+      {% endif %}
+      {% if writable and job.state in ['queued','detecting','exporting','validating','publishing'] %}
+      <form method="post" action="/ui/jobs/{{ job.id }}/cancel" class="inline-form" data-confirm="Cancel job {{ job.id }}?"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small danger" type="submit">Cancel</button></form>
+      {% elif writable and job.state in ['failed','cancelled','interrupted'] %}
+      <form method="post" action="/ui/jobs/{{ job.id }}/retry" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small" type="submit">Retry</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ pager(prev_url, next_url, page, pages, total, 'jobs') }}
+{% else %}
+{{ empty('Queue is clear', 'There are no jobs in this view.') }}
+{% endif %}
+{% if writable and view == 'all' %}
+<form method="post" action="/ui/queue/clear" class="danger-zone" data-confirm="Remove all terminal jobs from the queue? Events and history remain available.">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <button class="danger" type="submit">Clear terminal jobs</button>
+  <span class="muted small">Events and publication history are retained.</span>
+</form>
+{% endif %}
 {% if counts.active %}<script>setTimeout(() => location.reload(), 3000);</script>{% endif %}
 {% endblock %}

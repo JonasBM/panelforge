@@ -4,6 +4,18 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC15 unified publication Library (2026-12-06):** series-first publication
+  Library with cover grid/list, physical + virtual + legacy publications,
+  source/exceptions/settings tabs, per-series volume/chapter mode and one
+  queue authority across UI/API/scanner/retries/re-exports/redetection. Book
+  details are compact and tabbed with paginated pages/events and independent
+  coverage/conversion/review/CWA statuses. Plan is no longer top-level; System
+  is under Settings and CWA delivery management is under Activity. No second
+  persistent projection; page renders use cached provider data only. Release
+  sequencing note: no RC14 commit/tag exists in this repository; the RC14 CWA
+  confirmation fix was not touched. See decision 0023 and
+  `docs/release-0.1.0-rc.15.md`.
+
 - **RC13 virtual publication fixes (2026-12-05):** virtual volume metadata uses
   the shared physical pipeline and planner volume identity; OPF author,
   language, series index, edition, provider IDs, logical ID and cover are

@@ -1,17 +1,17 @@
-{% extends "base.html" %}
+{% extends "auth_base.html" %}
 {% block title %}Administrator setup — PanelForge{% endblock %}
 {% block content %}
-<div class="panel auth-panel">
+<div class="auth-card">
   <h1>Create administrator</h1>
-  <p class="muted">First run only. Create the administrator account for this PanelForge installation.</p>
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-  <form method="post" action="/setup">
-    <p><label>Username <input name="username" value="admin" autocomplete="username" required autofocus></label></p>
-    <p><label>Password <input type="password" name="password" autocomplete="new-password" required></label></p>
-    <p><label>Confirm password <input type="password" name="confirm" autocomplete="new-password" required></label></p>
+  <p class="muted">First run only. This account controls scans, publication policies and delivery settings.</p>
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/setup" class="stack">
+    <label>Username <input name="username" value="admin" autocomplete="username" required autofocus></label>
+    <label>Password <input type="password" name="password" autocomplete="new-password" required></label>
+    <label>Confirm password <input type="password" name="confirm" autocomplete="new-password" required></label>
     <input type="hidden" name="enforce_strong_passwords_present" value="1">
-    <p><label><input type="checkbox" name="enforce_strong_passwords" checked> Enforce strong passwords (at least 12 characters)</label></p>
-    <p class="small muted">Only a salted Argon2id hash is stored.</p>
+    <label class="check"><input type="checkbox" name="enforce_strong_passwords" checked> Enforce strong passwords (at least 12 characters)</label>
+    <p class="small muted">Only a salted Argon2id hash is stored. Add or mount a library, then run a scan to discover archives.</p>
     <button type="submit">Create administrator</button>
   </form>
 </div>
