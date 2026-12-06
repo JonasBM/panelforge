@@ -1,36 +1,59 @@
 {% extends "base.html" %}
+{% from "_macros.html" import badge, pager, empty %}
 {% block title %}Gallery — {{ book.title or book.relative_path }}{% endblock %}
 {% block content %}
-<p><a href="/books/{{ book.id }}">← Book</a> · <a href="/review">Review</a></p>
-<h1>{{ book.title or book.relative_path }}</h1>
-<p class="muted">{{ book.relative_path }} · {{ pages|length }} page(s) shown</p>
-<form class="filters" method="get" action="/books/{{ book.id }}/gallery">
-  <select name="severity">
-    <option value="all" {{ 'selected' if severity == 'all' else '' }}>All severities</option>
-    <option value="review" {{ 'selected' if severity == 'review' else '' }}>Review required</option>
-    <option value="advisory" {{ 'selected' if severity == 'advisory' else '' }}>Advisory</option>
-    <option value="none" {{ 'selected' if severity == 'none' else '' }}>No flags</option>
-  </select>
-  <input type="search" name="reason" value="{{ reason }}" placeholder="Filter by review reason">
-  <button>Filter</button>
-  <a class="button small" href="/books/{{ book.id }}/gallery">Clear</a>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ return_to }}">Back</a><span aria-hidden="true">/</span>
+  {% if publication %}<a href="/library/publications/{{ publication.logical_id }}?return_to={{ return_to|urlencode }}">{{ publication.title }}</a>{% else %}<a href="/books/{{ book.id }}">Publication</a>{% endif %}
+  <span aria-hidden="true">/</span><span>Gallery</span>
+</nav>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Page inspection</p>
+    <h1>{{ book.title or book.relative_path }}</h1>
+    <p class="muted">{{ total }} page{{ '' if total == 1 else 's' }} in this view. Thumbnails link directly to the visual editor.</p>
+  </div>
+  <div class="actions">
+    {% if publication %}<a class="button secondary" href="/library/publications/{{ publication.logical_id }}?tab=pages">Publication pages</a>{% endif %}
+    <a class="button secondary" href="/books/{{ book.id }}/edit?return_to={{ current_url|urlencode }}">Visual editor</a>
+  </div>
+</div>
+<form class="filter-bar" method="get" action="/books/{{ book.id }}/gallery">
+  <label>Severity
+    <select name="severity">
+      <option value="all" {{ 'selected' if severity == 'all' else '' }}>All severities</option>
+      <option value="review" {{ 'selected' if severity == 'review' else '' }}>Review required</option>
+      <option value="advisory" {{ 'selected' if severity == 'advisory' else '' }}>Advisory</option>
+      <option value="none" {{ 'selected' if severity == 'none' else '' }}>No flags</option>
+    </select>
+  </label>
+  <label class="grow">Reason <input type="search" name="reason" value="{{ reason }}" placeholder="Filter by review reason"></label>
+  <input type="hidden" name="per_page" value="{{ per_page }}">
+  <button type="submit">Filter</button>
+  <a class="button secondary" href="/books/{{ book.id }}/gallery">Clear</a>
 </form>
+{% if pages %}
 <div class="gallery">
-{% for p in pages %}
+{% for page in pages %}
   <article class="gallery-card">
-    <a href="/books/{{ book.id }}/edit?page={{ p.number }}">
-      {% if p.has_preview %}<img src="/api/books/{{ book.id }}/previews/{{ p.number }}" alt="Page {{ p.number }} preview" loading="lazy">
+    <a href="/books/{{ book.id }}/edit?page={{ page.number }}&return_to={{ current_url|urlencode }}" aria-label="Edit page {{ page.number }}">
+      {% if page.has_preview %}
+      <img src="/api/books/{{ book.id }}/previews/{{ page.number }}" alt="Page {{ page.number }} preview" loading="lazy"
+           onerror="this.hidden=true;this.parentElement.querySelector('.gallery-missing').hidden=false">
+      <div class="gallery-missing" hidden>Preview unavailable</div>
       {% else %}<div class="gallery-missing">No preview</div>{% endif %}
     </a>
     <div class="gallery-meta">
-      <strong>Page {{ p.number }}</strong>
-      <span class="badge {{ 'warn' if p.severity == 'review' else 'muted' if p.severity == 'none' else '' }}">{{ p.severity }}</span>
-      <span class="small">{{ p.panels }} panels</span>
-      {% if p.reasons %}<div class="small muted">{{ p.reasons|join(', ') }}</div>{% endif %}
+      <strong>Page {{ page.number }}</strong>
+      {{ badge('warn' if page.severity == 'review' else 'info' if page.severity == 'advisory' else 'muted', page.severity) }}
+      <span class="small">{{ page.panels }} panels</span>
+      {% if page.reasons %}<div class="small muted">{{ page.reasons|join(', ') }}</div>{% endif %}
     </div>
   </article>
-{% else %}
-  <p class="muted">No pages match this filter.</p>
 {% endfor %}
 </div>
+{{ pager(prev_url, next_url, page, pages_count, total, 'pages') }}
+{% else %}
+{{ empty('No pages match this filter', 'Clear the severity or reason filter to see the publication pages.') }}
+{% endif %}
 {% endblock %}

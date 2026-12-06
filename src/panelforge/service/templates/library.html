@@ -1,61 +1,119 @@
 {% extends "base.html" %}
+{% from "_macros.html" import badge, pager, empty %}
 {% block title %}Library — PanelForge{% endblock %}
 {% block content %}
-<h1>Library</h1>
-<form class="filters" method="get" action="/library">
-  <input type="hidden" name="series" value="{{ series }}">
-  <select name="library">
-    <option value="">All libraries</option>
-    {% for lib in libraries %}<option value="{{ lib.id }}" {{ 'selected' if library == lib.id else '' }}>{{ lib.id }} — {{ lib.path }}</option>{% endfor %}
-  </select>
-  <select name="state">
-    <option value="">Any status</option>
-    {% for s in ['discovered','queued','completed','completed_with_warnings','needs_review','failed','outdated','source_missing'] %}
-    <option value="{{ s }}" {{ 'selected' if state == s else '' }}>{{ s }}</option>{% endfor %}
-  </select>
-  <select name="review">
-    <option value="">Any review</option>
-    <option value="1" {{ 'selected' if review_filter == '1' else '' }}>Needs review</option>
-    <option value="0" {{ 'selected' if review_filter == '0' else '' }}>No review</option>
-  </select>
-  <input type="search" name="q" value="{{ q }}" placeholder="Search title, series or path">
-  <button>Filter</button>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Library</p>
+    <h1>Series</h1>
+    <p class="muted">A publication library: physical volumes, virtual volumes and source archives share one catalog.</p>
+  </div>
+  <div class="actions">
+    <a class="button" href="/library?state=exceptions">Coverage exceptions</a>
+    <a class="button secondary" href="/queue">Queue</a>
+  </div>
+</div>
+
+<div class="summary-strip">
+  <span><strong>{{ publication_counts.total }}</strong> publications</span>
+  <span><strong>{{ publication_counts.ready }}</strong> ready</span>
+  <span><strong>{{ publication_counts.review }}</strong> review required</span>
+  <span><strong>{{ cwa_counts.confirmed }}</strong> delivered</span>
+  {% if cwa_status.enabled %}<a href="/activity?tab=deliveries">Delivery status</a>{% endif %}
+</div>
+
+<form class="filter-bar" method="get" action="/library" role="search">
+  <input type="hidden" name="view" value="{{ view }}">
+  <label>Library
+    <select name="library">
+      <option value="">All libraries</option>
+      {% for lib in libraries %}<option value="{{ lib.id }}" {{ 'selected' if library == lib.id else '' }}>{{ lib.id }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Status
+    <select name="state">
+      {% for value, label in [('all','Any status'),('ready','Ready'),('blocked','Review required'),('exceptions','Exceptions'),('delivered','Delivered'),('chapter_first','Chapter-first')] %}
+      <option value="{{ value }}" {{ 'selected' if state == value else '' }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="grow">Search series <input type="search" name="q" value="{{ q }}" placeholder="Series or library"></label>
+  <label>Sort
+    <select name="sort">
+      <option value="series" {{ 'selected' if sort == 'series' else '' }}>Series</option>
+      <option value="publications" {{ 'selected' if sort == 'publications' else '' }}>Most publications</option>
+      <option value="ready" {{ 'selected' if sort == 'ready' else '' }}>Most ready</option>
+      <option value="exceptions" {{ 'selected' if sort == 'exceptions' else '' }}>Most exceptions</option>
+    </select>
+  </label>
+  <input type="hidden" name="per_page" value="{{ per_page }}">
+  <button type="submit">Filter</button>
+  <a class="button secondary" href="/library">Clear</a>
 </form>
-<form id="zipform" method="get" action="/api/download/zip"></form>
-<p><button type="submit" form="zipform">Download selected KFX as ZIP</button> <span class="muted small">Only completed books with an output file are included.</span></p>
-{% if show_series %}
-<table>
-<thead><tr><th>Series</th><th>Books</th><th>Converted</th><th>Review</th></tr></thead>
-<tbody>
-{% for s in series_rows %}
-<tr><td><a href="/library?library={{ library|urlencode }}&series={{ s.series|urlencode }}">{{ s.series }}</a></td><td>{{ s.books }}</td><td>{{ s.converted }}</td><td>{{ s.review }}</td></tr>
-{% else %}<tr><td colspan="4" class="muted">No books discovered yet. Run a scan.</td></tr>{% endfor %}
-</tbody></table>
+
+<div class="view-toggle" role="group" aria-label="Library layout">
+  <a href="{{ grid_url }}" class="{{ 'active' if view == 'grid' else '' }}" aria-current="{{ 'page' if view == 'grid' else 'false' }}">Covers</a>
+  <a href="{{ list_url }}" class="{{ 'active' if view == 'list' else '' }}" aria-current="{{ 'page' if view == 'list' else 'false' }}">List</a>
+</div>
+
+{% if series_rows %}
+{% if view == 'grid' %}
+<div class="series-grid">
+  {% for row in series_rows %}
+  <a class="series-card" href="/library/series/{{ row.library_id|urlencode }}/{{ row.series|urlencode }}?return_to={{ request.url|urlencode }}">
+    <div class="series-cover">
+      {% if row.cover_url %}
+      <img src="{{ row.cover_url }}" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false">
+      <div class="cover-placeholder small-cover" hidden aria-hidden="true">{{ row.initial }}</div>
+      {% else %}
+      <div class="cover-placeholder small-cover" aria-hidden="true">{{ row.initial }}</div>
+      {% endif %}
+    </div>
+    <div class="series-card-body">
+      <h2 class="series-title">{{ row.series }}</h2>
+      <p class="muted small">{{ row.library_id }} · {{ row.publications }} publication{{ '' if row.publications == 1 else 's' }}</p>
+      <div class="badge-row">
+        {{ badge('ok', row.ready ~ ' ready') }}
+        {% if row.blocked %}{{ badge('warn', row.blocked ~ ' review') }}{% endif %}
+        {% if row.exceptions %}{{ badge('warn', row.exceptions ~ ' exceptions') }}{% endif %}
+        {% if row.delivered %}{{ badge('ok', row.delivered ~ ' delivered') }}{% endif %}
+      </div>
+    </div>
+  </a>
+  {% endfor %}
+</div>
 {% else %}
-<p>{% if series %}<a href="/library?library={{ library|urlencode }}">← All series</a> · Series: <strong>{{ series }}</strong>{% endif %}</p>
-<table class="books">
-<thead><tr><th></th><th>Series / Title</th><th>Chapter</th><th>Dir</th><th>Status</th><th>Review</th><th>Output</th><th></th></tr></thead>
-<tbody>
-{% for b in books %}
-<tr>
-  <td>{% if b.output_exists %}<input type="checkbox" form="zipform" name="ids" value="{{ b.id }}" aria-label="select {{ b.relative_path }}">{% endif %}</td>
-  <td><a href="/books/{{ b.id }}">{{ b.series or b.title or b.relative_path }}</a><div class="muted small">{{ b.relative_path }}</div></td>
-  <td>{{ b.chapter or '' }}</td>
-  <td>{{ b.direction }}</td>
-  <td><span class="state state-{{ b.job_state }}">{{ b.job_state }}</span></td>
-  <td>{% if b.review_required %}<span class="badge warn">review</span>{% elif b.review_reasons %}<span class="badge">advisory</span>{% endif %} <span class="small">{{ b.review_reasons|join(', ') }}</span></td>
-  <td>{% if b.output_exists %}<a href="/api/books/{{ b.id }}/download">KFX</a>{% else %}<span class="muted">—</span>{% endif %}</td>
-  <td>
-    {% if writable %}
-    <form method="post" action="/ui/books/{{ b.id }}/convert">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="small">Convert</button></form>
-    {% endif %}
-  </td>
-</tr>
-{% else %}
-<tr><td colspan="8" class="muted">No books discovered yet. Run a scan.</td></tr>
-{% endfor %}
-</tbody>
+<div class="table-wrap">
+<table class="series-table">
+  <caption class="sr-only">Series and publication readiness</caption>
+  <thead><tr><th scope="col">Series</th><th scope="col">Library</th><th scope="col">Publications</th><th scope="col">Ready</th><th scope="col">Review</th><th scope="col">Delivered</th><th scope="col">Exceptions</th><th scope="col">Plan mode</th></tr></thead>
+  <tbody>
+  {% for row in series_rows %}
+  <tr>
+    <td>
+      <a class="series-list-link" href="/library/series/{{ row.library_id|urlencode }}/{{ row.series|urlencode }}?return_to={{ request.url|urlencode }}">
+        <span class="series-thumb">
+          {% if row.cover_url %}<img src="{{ row.cover_url }}" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="thumb-placeholder" hidden>{{ row.initial }}</span>
+          {% else %}<span class="thumb-placeholder">{{ row.initial }}</span>{% endif %}
+        </span>
+        <span>{{ row.series }}</span>
+      </a>
+    </td>
+    <td>{{ row.library_id }}</td>
+    <td>{{ row.publications }}</td>
+    <td>{{ row.ready }}</td>
+    <td>{{ row.blocked }}</td>
+    <td>{{ row.delivered }}</td>
+    <td>{{ row.exceptions }}</td>
+    <td>{{ badge('info' if row.mode == 'chapter' else 'muted', 'chapter-first' if row.mode == 'chapter' else 'volume-first') }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
 </table>
+</div>
+{% endif %}
+{{ pager(prev_url, next_url, page, pages, total, 'series') }}
+{% else %}
+{{ empty('No series match this view', 'Run a scan to discover archives, or clear the filters. Library scanning is read-only.', '/queue', 'Open Queue') }}
 {% endif %}
 {% endblock %}

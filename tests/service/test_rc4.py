@@ -101,7 +101,7 @@ def test_series_page_and_book_policy_forms_render(env):
     series = client.get("/settings/series", headers=headers)
     assert series.status_code == 200
     assert "Series policies and aliases" in series.text
-    page = client.get(f"/books/{book['id']}", headers=headers)
+    page = client.get(f"/books/{book['id']}?tab=metadata", headers=headers)
     assert page.status_code == 200
     assert "Review policy" in page.text
 
@@ -276,7 +276,7 @@ def test_rc4_v2_database_migrates_to_v5_without_losing_state(tmp_path):
     finally:
         conn.close()
 
-    assert db.migrate() == 5
+    assert db.migrate() == 6
     book = db.get_book(1)
     assert book is not None
     assert book["series"] == "Series"

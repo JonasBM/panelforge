@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import quote, urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -27,14 +28,25 @@ from ..detection.review import classify_review
 from ..doctor import run_doctor
 from ..exporters.kfx import KFX_EXPORTER_VERSION
 from ..metadata.providers.mangarr import MangarrClient
-from ..organization.mangarr import load_series_details
-from ..organization.planner import build_plan, commit_plan
 from . import cwa as cwa_service
 from . import editor as editor_service
 from .auth import SESSION_COOKIE, AuthManager
 from .credentials import CredentialStore
 from .db import Database
 from .publication import read_manifest, reconcile_publications, safe_join
+from .publications import (
+    PublicationError,
+    action_eligible,
+    build_projection,
+    filter_series_items,
+    find_book_view,
+    publication_sort_key,
+    queue_publications,
+    validate_book_queue,
+)
+from .publications import (
+    build_current_plan as build_publication_plan,
+)
 from .scanner import scan_once
 from .settings import LibraryConfig, ServiceSettings
 from .worker import start_worker_process
@@ -356,7 +368,8 @@ def create_app(
         )
         request.session["epoch"] = auth.session_epoch
 
-    def render(request: Request, name: str, active: str, **context: Any) -> HTMLResponse:
+    def render(request: Request, name: str, active: str,
+               status_code: int = 200, **context: Any) -> HTMLResponse:
         session_user = _session_user(request)
         base = {
             "request": request,
@@ -372,16 +385,19 @@ def create_app(
             "writable": bool(session_user),
         }
         base.update(context)
-        return templates.TemplateResponse(request, name, base)
+        return templates.TemplateResponse(request, name, base, status_code=status_code)
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException):
-        if (
-            exc.status_code == 401
-            and not request.url.path.startswith("/api/")
-        ):
-            target = "/setup" if auth.setup_required else "/login"
-            return RedirectResponse(target, status_code=303)
+        if not request.url.path.startswith("/api/"):
+            if exc.status_code == 401:
+                target = "/setup" if auth.setup_required else "/login"
+                return RedirectResponse(target, status_code=303)
+            if exc.status_code == 404:
+                return render(
+                    request, "error.html", "error", status_code=404,
+                    error_title="Not found", error_message=str(exc.detail),
+                )
         return JSONResponse(
             {"detail": exc.detail}, status_code=exc.status_code,
             headers=exc.headers or None,
@@ -400,15 +416,47 @@ def create_app(
         return job
 
     def enqueue(book_id: int, action: str = "convert") -> int:
-        book_or_404(book_id)
+        book = book_or_404(book_id)
         try:
+            validate_book_queue(ctx.settings, db, book, action=action)
             job_id, _new = db.enqueue(
                 book_id, action=action, max_attempts=ctx.settings.max_attempts,
                 profile=ctx.settings.profile,
             )
             return job_id
+        except PublicationError as exc:
+            raise HTTPException(400, str(exc)) from exc
         except Exception as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    def zip_response(book_ids: list[int]) -> FileResponse:
+        if not book_ids or len(book_ids) > 100:
+            raise HTTPException(400, "select between 1 and 100 books")
+        tmp_dir = ctx.settings.work_dir / "downloads"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / f"panelforge-{secrets.token_hex(8)}.zip"
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
+            for book_id in book_ids:
+                book = book_or_404(book_id)
+                if not book.get("output_relpath"):
+                    continue
+                path = safe_join(ctx.settings.output_dir, book["output_relpath"])
+                if not path.is_file():
+                    continue
+                zf.write(path, book["output_relpath"])
+        return FileResponse(
+            tmp, media_type="application/zip", filename="panelforge-books.zip",
+            background=BackgroundTask(lambda: tmp.unlink(missing_ok=True)),
+        )
+
+    def page_url(path: str, params: dict[str, Any], page: int) -> str:
+        values = {key: value for key, value in params.items()
+                  if value not in {None, "", "all"} and key != "page"}
+        values["page"] = page
+        return f"{path}?{urlencode(values, doseq=True)}"
+
+    def series_url(library_id: str, series: str) -> str:
+        return f"/library/series/{quote(library_id, safe='')}/{quote(series, safe='')}"
 
     # ---- authentication -------------------------------------------
 
@@ -631,10 +679,16 @@ def create_app(
                   review: bool | None = None, q: str | None = None,
                   series: str | None = None, limit: int = 100,
                   offset: int = 0) -> dict[str, Any]:
+        limit = max(1, min(limit, 500))
+        offset = max(0, offset)
         books = db.list_books(library_id=library, job_state=state, review=review,
-                              search=q, series=series, limit=min(limit, 500),
-                              offset=offset)
-        return {"books": [_book_public(b, ctx.settings) for b in books]}
+                              search=q, series=series, limit=limit, offset=offset)
+        return {
+            "books": [_book_public(b, ctx.settings) for b in books],
+            "total": db.count_books(library_id=library, job_state=state,
+                                    review=review, search=q, series=series),
+            "limit": limit, "offset": offset,
+        }
 
     @app.get("/api/books/{book_id}", dependencies=[Depends(_require_read)])
     def api_book(book_id: int) -> dict[str, Any]:
@@ -660,23 +714,27 @@ def create_app(
                 "reused and no inference is run",
             )
         candidates = db.list_reexport_candidates()
-        queued = 0
-        already_active = 0
+        projection = build_projection(ctx.settings, db)
+        selected = []
         failed: list[dict[str, str]] = []
         for book in candidates:
-            try:
-                _job_id, created = db.enqueue(
-                    book["id"], action="convert",
-                    max_attempts=ctx.settings.max_attempts,
-                    profile=ctx.settings.profile,
-                )
-            except Exception as exc:
-                failed.append({"book": str(book.get("relative_path")), "error": str(exc)})
+            item = find_book_view(projection, int(book["id"]))
+            if item is None:
+                failed.append({"book": str(book.get("relative_path")),
+                               "error": "not part of a publication"})
                 continue
-            if created:
-                queued += 1
-            else:
-                already_active += 1
+            selected.append(item["logical_id"])
+        queued = already_active = 0
+        if selected:
+            try:
+                result = queue_publications(
+                    ctx.settings, db, selected, allow_existing=True,
+                    projection=projection,
+                )
+                queued = int(result["queued"])
+                already_active = int(result["already_active"])
+            except PublicationError as exc:
+                failed.append({"book": "selection", "error": str(exc)})
         return {
             "candidates": len(candidates),
             "queued": queued,
@@ -856,6 +914,22 @@ def create_app(
             headers={"X-Content-SHA256": book.get("output_sha256") or ""},
         )
 
+    @app.get("/api/books/{book_id}/cover", dependencies=[Depends(_require_read)])
+    def api_cover(book_id: int) -> FileResponse:
+        book = book_or_404(book_id)
+        if not book.get("output_relpath"):
+            raise HTTPException(404, "cover not found")
+        base = Path(str(book["output_relpath"]))
+        for ext in ("jpg", "jpeg", "png", "gif", "webp"):
+            candidate = safe_join(
+                ctx.settings.output_dir,
+                str(base.with_name(base.stem + f".cover.{ext}")),
+            )
+            if candidate.is_file():
+                media = "image/jpeg" if ext in {"jpg", "jpeg"} else f"image/{ext}"
+                return FileResponse(candidate, media_type=media)
+        raise HTTPException(404, "cover not found")
+
     @app.get("/api/books/{book_id}/previews/{page}", dependencies=[Depends(_require_read)])
     def api_preview(book_id: int, page: int) -> FileResponse:
         book = book_or_404(book_id)
@@ -989,7 +1063,14 @@ def create_app(
 
     @app.post("/api/jobs/{job_id}/retry", dependencies=[Depends(_require_write)])
     def api_retry(job_id: int) -> dict[str, Any]:
-        job_or_404(job_id)
+        job = job_or_404(job_id)
+        try:
+            validate_book_queue(
+                ctx.settings, db, book_or_404(int(job["book_id"])),
+                action=str(job.get("action") or "convert"),
+            )
+        except PublicationError as exc:
+            raise HTTPException(400, str(exc)) from exc
         return {"job_id": db.retry_job(job_id)}
 
     @app.post("/api/jobs/{job_id}/priority", dependencies=[Depends(_require_write)])
@@ -1118,70 +1199,477 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
     def ui_overview(request: Request) -> HTMLResponse:
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        counts = db.overview_counts()
+        publications = projection.items
+        cwa_counts = db.cwa_counts()
         active = {
             "queued", "detecting", "exporting", "validating", "publishing"
         }
-        recent_jobs = [j for j in db.list_jobs(limit=50) if j["state"] in active]
+        recent_jobs = db.list_jobs(states=tuple(active), limit=8)
         return render(
             request, "overview.html", "overview",
-            counts=db.overview_counts(), events=db.events(limit=15),
+            counts=counts, events=db.events(limit=8),
             active_jobs=recent_jobs,
             worker_paused=db.get_state("worker_paused") == "1",
+            publication_counts={
+                "total": len(publications),
+                "ready": sum(1 for item in publications if item["ready"]),
+                "review": sum(
+                    1 for item in publications
+                    if item["statuses"]["review"]["status"] == "blocking"
+                ),
+                "published": sum(
+                    1 for item in publications
+                    if item["statuses"]["conversion"]["status"] == "published"
+                ),
+                "exceptions": sum(1 for item in publications if not item["ready"]),
+            },
+            cwa_counts=cwa_counts,
+            cwa_status=cwa_service.status(ctx.settings, db),
         )
 
     @app.get("/library", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
-    def ui_library(request: Request, library: str | None = None, state: str | None = None,
-                   review: bool | None = None, q: str | None = None,
-                   series: str | None = None) -> HTMLResponse:
-        show_series = not (series or q or state or review is not None)
-        books = []
-        if not show_series:
-            books = [
-                _book_public(b, ctx.settings)
-                for b in db.list_books(library_id=library, job_state=state, review=review,
-                                       search=q, series=series, limit=500)
+    def ui_library(request: Request, library: str | None = None,
+                   state: str = "all", q: str | None = None,
+                   sort: str = "series", page: int = 1,
+                   per_page: int = 25, series: str | None = None,
+                   view: str = "grid") -> HTMLResponse:
+        if series:
+            library_id = library or (db.list_libraries()[0]["id"] if db.list_libraries() else "")
+            return RedirectResponse(
+                series_url(library_id, series), status_code=303
+            )
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        rows = list(projection.series_rows)
+        total_before = len(rows)
+        if library:
+            rows = [row for row in rows if row["library_id"] == library]
+        if q:
+            needle = q.casefold()
+            rows = [
+                row for row in rows
+                if needle in row["series"].casefold()
+                or needle in row["library_id"].casefold()
             ]
+        if state == "ready":
+            rows = [row for row in rows if row["ready"]]
+        elif state == "blocked":
+            rows = [row for row in rows if row["blocked"]]
+        elif state == "exceptions":
+            rows = [row for row in rows if row["exceptions"]]
+        elif state == "delivered":
+            rows = [row for row in rows if row["delivered"]]
+        elif state == "chapter_first":
+            rows = [row for row in rows if row["mode"] == "chapter"]
+        if sort == "publications":
+            rows.sort(key=lambda row: (-row["publications"], row["series"].casefold()))
+        elif sort == "ready":
+            rows.sort(key=lambda row: (-row["ready"], row["series"].casefold()))
+        elif sort == "exceptions":
+            rows.sort(key=lambda row: (-row["exceptions"], row["series"].casefold()))
+        else:
+            rows.sort(key=lambda row: (row["series"].casefold(), row["library_id"]))
+        per_page = max(5, min(per_page, 100))
+        pages = max(1, (len(rows) + per_page - 1) // per_page)
+        page = max(1, min(page, pages))
+        offset = (page - 1) * per_page
+        shown = rows[offset:offset + per_page]
+        view = view if view in {"grid", "list"} else "grid"
+        query = {"library": library, "state": state, "q": q, "sort": sort,
+                 "per_page": per_page, "view": view}
         return render(
-            request, "library.html", "library", books=books,
-            series_rows=db.list_series(library) if show_series else [],
-            show_series=show_series, series=series or "",
-            libraries=db.list_libraries(), library=library or "", state=state or "",
-            review_filter="" if review is None else ("1" if review else "0"), q=q or "",
+            request, "library.html", "library",
+            series_rows=shown, total=len(rows), total_unfiltered=total_before,
+            page=page, pages=pages, per_page=per_page,
+            prev_url=page_url("/library", query, page - 1) if page > 1 else "",
+            next_url=page_url("/library", query, page + 1) if page < pages else "",
+            libraries=db.list_libraries(), library=library or "",
+            state=state, q=q or "", sort=sort, view=view,
+            grid_url=page_url("/library", {**query, "view": "grid"}, page),
+            list_url=page_url("/library", {**query, "view": "list"}, page),
+            current_url=str(request.url),
+            cwa_counts=db.cwa_counts(),
+            cwa_status=cwa_service.status(ctx.settings, db),
+            publication_counts={
+                "total": len(projection.items),
+                "exceptions": sum(1 for item in projection.items if not item["ready"]),
+                "review": sum(
+                    1 for item in projection.items
+                    if item["statuses"]["review"]["status"] == "blocking"
+                ),
+            },
         )
 
-    @app.get("/books/{book_id}", response_class=HTMLResponse,
-             dependencies=[Depends(_require_read)])
-    def ui_book(request: Request, book_id: int) -> HTMLResponse:
-        book = _book_public(book_or_404(book_id), ctx.settings)
-        meta_dir = None
-        manifest = None
+    @app.get("/library/series/{library_id}/{series_name:path}",
+             response_class=HTMLResponse, dependencies=[Depends(_require_read)])
+    def ui_series(request: Request, library_id: str, series_name: str,
+                  tab: str = "publications", state: str = "all",
+                  q: str | None = None, sort: str = "volume", page: int = 1,
+                  per_page: int = 25, return_to: str | None = None) -> HTMLResponse:
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        canonical = db.resolve_series_alias(library_id, series_name) or series_name
+        if canonical != series_name:
+            return RedirectResponse(series_url(library_id, canonical), status_code=303)
+        items = list(projection.series_items(library_id, canonical))
+        unknown = [
+            row for row in projection.unknown
+            if str(row.get("series") or "") == canonical
+            and (not row.get("source") or row.get("source", {}).get("library_id") in {None, library_id})
+        ]
+        if not items and not unknown:
+            raise HTTPException(404, "series not found")
+        publication_ids = {item["logical_id"] for item in items}
+        all_suppressed = [
+            row for row in projection.suppressed
+            if row.get("logical_id") in publication_ids
+            or (
+                row.get("source")
+                and str(row["source"].get("series") or "") == canonical
+                and str(row["source"].get("library_id") or "") == library_id
+            )
+        ]
+        if tab not in {"publications", "sources", "exceptions", "settings"}:
+            tab = "publications"
+        shown = filter_series_items(items, state=state, q=q)
+        if sort == "title":
+            shown.sort(key=lambda item: item["title"].casefold())
+        elif sort == "state":
+            shown.sort(key=lambda item: (
+                not item["ready"],
+                item["statuses"]["review"]["status"] != "blocking",
+                item["title"].casefold(),
+            ))
+        else:
+            shown.sort(key=publication_sort_key)
+        per_page = max(5, min(per_page, 100))
+        pages = max(1, (len(shown) + per_page - 1) // per_page)
+        page = max(1, min(page, pages))
+        offset = (page - 1) * per_page
+        page_items = shown[offset:offset + per_page]
+
+        source_rows: list[dict[str, Any]] = []
+        seen_sources: set[tuple[int, str]] = set()
+        suppression = {
+            int(row["source"]["book_id"]): row for row in all_suppressed
+            if row.get("source") and row["source"].get("book_id")
+        }
+        for item in items:
+            for source in item["sources"]:
+                book_id = int(source.get("book_id") or 0)
+                if book_id in seen_sources:
+                    continue
+                seen_sources.add(book_id)
+                source_rows.append({
+                    "source": source,
+                    "publication": item,
+                    "role": "member",
+                    "reason": (suppression.get(book_id) or {}).get("reason", ""),
+                })
+        for row in all_suppressed:
+            source = row.get("source") or {}
+            book_id = int(source.get("book_id") or 0)
+            if not book_id or book_id in seen_sources:
+                continue
+            seen_sources.add(book_id)
+            source_rows.append({
+                "source": source,
+                "publication": projection.by_id.get(str(row.get("logical_id") or "")),
+                "role": "suppressed",
+                "reason": str(row.get("reason") or ""),
+            })
+        for row in unknown:
+            source = row.get("source") or {}
+            book_id = int(source.get("book_id") or 0)
+            if book_id and book_id not in seen_sources:
+                seen_sources.add(book_id)
+                source_rows.append({
+                    "source": source, "publication": None,
+                    "role": "unplanned", "reason": str(row.get("reason") or ""),
+                })
+        source_rows.sort(key=lambda row: str(row["source"].get("relative_path") or "").casefold())
+        source_pages = max(1, (len(source_rows) + per_page - 1) // per_page)
+        source_page = max(1, min(page, source_pages))
+        source_shown = source_rows[(source_page - 1) * per_page:source_page * per_page]
+
+        exceptions = [
+            {
+                "title": item["title"], "publication": item,
+                "reasons": item["reasons"], "membership": item["status_label"],
+                "sources": item["sources"],
+            }
+            for item in items if not item["ready"]
+        ]
+        exceptions.extend({
+            "title": str(row.get("series") or canonical),
+            "publication": None,
+            "reasons": [str(row.get("reason") or "unplanned source")],
+            "membership": "unplanned",
+            "sources": [row.get("source")] if row.get("source") else [],
+        } for row in unknown)
+        exception_pages = max(1, (len(exceptions) + per_page - 1) // per_page)
+        exception_page = max(1, min(page, exception_pages))
+        exception_shown = exceptions[(exception_page - 1) * per_page:exception_page * per_page]
+
+        setting = db.get_series_setting(library_id, canonical) or {}
+        aliases = [
+            row for row in db.list_series_aliases(library_id)
+            if row.get("alias") == canonical or row.get("canonical") == canonical
+        ]
+        current_query = {"tab": "publications", "state": state, "q": q,
+                         "sort": sort, "per_page": per_page}
+        current_url = page_url(series_url(library_id, canonical), current_query, page)
+        query = {"state": state, "q": q, "sort": sort, "per_page": per_page,
+                 "return_to": return_to}
+        return render(
+            request, "series.html", "library",
+            library_id=library_id, series=canonical, series_url=series_url,
+            items=page_items, total=len(shown), all_items=items,
+            page=page, pages=pages, per_page=per_page,
+            prev_url=page_url(series_url(library_id, canonical), {**query, "tab": tab}, page - 1) if page > 1 else "",
+            next_url=page_url(series_url(library_id, canonical), {**query, "tab": tab}, page + 1) if page < pages else "",
+            tab=tab, state=state, q=q or "", sort=sort,
+            return_to=safe_return(return_to, "/library"), current_url=current_url,
+            filtered_total=len(shown), all_total=len(items),
+            queueable_total=sum(1 for item in items if action_eligible(item, "queue")),
+            reexportable_total=sum(1 for item in items if action_eligible(item, "reexport")),
+            downloadable_total=sum(1 for item in items if action_eligible(item, "download")),
+            filtered_queueable_total=sum(1 for item in shown if action_eligible(item, "queue")),
+            filtered_reexportable_total=sum(1 for item in shown if action_eligible(item, "reexport")),
+            filtered_downloadable_total=sum(1 for item in shown if action_eligible(item, "download")),
+            source_rows=source_shown, source_total=len(source_rows),
+            source_page=source_page, source_pages=source_pages,
+            source_prev_url=page_url(series_url(library_id, canonical), {"tab": "sources", "per_page": per_page}, source_page - 1) if source_page > 1 else "",
+            source_next_url=page_url(series_url(library_id, canonical), {"tab": "sources", "per_page": per_page}, source_page + 1) if source_page < source_pages else "",
+            exceptions=exception_shown, exception_total=len(exceptions),
+            exception_page=exception_page, exception_pages=exception_pages,
+            exception_prev_url=page_url(series_url(library_id, canonical), {"tab": "exceptions", "per_page": per_page}, exception_page - 1) if exception_page > 1 else "",
+            exception_next_url=page_url(series_url(library_id, canonical), {"tab": "exceptions", "per_page": per_page}, exception_page + 1) if exception_page < exception_pages else "",
+            setting=setting, aliases=aliases,
+            mode=db.get_series_publication_mode(library_id, canonical),
+            review_policy=(setting.get("review_policy") or "inherit"),
+            library=library_id,
+            counts={
+                "publications": len(items),
+                "ready": sum(1 for item in items if item["ready"]),
+                "blocking": sum(1 for item in items
+                                if item["statuses"]["review"]["status"] == "blocking"),
+                "exceptions": len(exceptions),
+                "delivered": sum(1 for item in items
+                                 if item["statuses"]["delivery"]["status"] == "confirmed"),
+            },
+        )
+
+    def publication_page(request: Request, projection: Any, item: dict[str, Any],
+                         *, tab: str = "summary", page: int = 1,
+                         severity: str = "all", flagged: bool = False,
+                         event_level: str | None = None,
+                         return_to: str | None = None) -> HTMLResponse:
+        if tab not in {"summary", "pages", "sources", "metadata", "activity"}:
+            tab = "summary"
+        book = item.get("book")
+        book_id = item.get("book_id")
         panels = None
-        if book.get("metadata_relpath"):
+        rows: list[dict[str, Any]] = []
+        if book_id and book and book.get("metadata_relpath"):
             meta_dir = safe_join(ctx.settings.metadata_dir, book["metadata_relpath"])
-            manifest = read_manifest(meta_dir)
             panels_path = meta_dir / "panels.json"
             if panels_path.is_file():
                 try:
                     panels = json.loads(panels_path.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     panels = None
-        _enrich_panel_pages(panels)
-        job = db.active_job_for(book_id)
+                _enrich_panel_pages(panels)
+        panel_count = 0
+        review_counts = {"blocking": 0, "advisory": 0}
+        if panels:
+            for panel_page in panels.get("pages", []):
+                panel_count += len(panel_page.get("panels", []) or [])
+                review = panel_page.get("review") or {}
+                page_severity = review.get("severity", "none")
+                if severity != "all" and page_severity != severity:
+                    continue
+                if flagged and page_severity == "none":
+                    continue
+                if page_severity == "review":
+                    review_counts["blocking"] += 1
+                elif page_severity == "advisory":
+                    review_counts["advisory"] += 1
+                rows.append({
+                    "index": panel_page.get("index", 0),
+                    "number": int(panel_page.get("index", 0)) + 1,
+                    "panels": len(panel_page.get("panels", [])),
+                    "severity": page_severity,
+                    "reasons": review.get("reasons", []) or [],
+                })
+        per_page = 25
+        page_pages = max(1, (len(rows) + per_page - 1) // per_page)
+        page = max(1, min(page, page_pages))
+        page_rows = rows[(page - 1) * per_page:page * per_page]
+        activity = []
+        activity_total = 0
+        activity_pages = 1
+        activity_page = max(1, page)
+        if book_id:
+            activity_total = db.count_events(book_id=book_id, level=event_level)
+            activity_pages = max(1, (activity_total + 24) // 25)
+            activity_page = max(1, min(activity_page, activity_pages))
+            activity = db.events(
+                book_id=book_id, limit=25,
+                offset=(activity_page - 1) * 25, level=event_level,
+            )
+        manifest = None
+        if book_id and book and book.get("metadata_relpath"):
+            try:
+                manifest = read_manifest(safe_join(
+                    ctx.settings.metadata_dir, book["metadata_relpath"]
+                ))
+            except (OSError, ValueError):
+                manifest = None
+        metadata = item.get("metadata") or {}
+        fields = metadata.get("fields") or {}
+        artifacts = {
+            "metadata_json": False, "comicinfo": False, "opf": False, "cover": False,
+        }
+        if book_id and book and book.get("metadata_relpath"):
+            try:
+                meta_dir = safe_join(ctx.settings.metadata_dir, book["metadata_relpath"])
+                artifacts["metadata_json"] = (meta_dir / "metadata.json").is_file()
+                artifacts["comicinfo"] = (meta_dir / "ComicInfo.xml").is_file()
+            except ValueError:
+                pass
+        if book_id and book and book.get("output_relpath"):
+            base = safe_join(ctx.settings.output_dir, book["output_relpath"])
+            artifacts["opf"] = base.with_suffix(".opf").is_file()
+            artifacts["cover"] = any(
+                base.with_name(base.stem + f".cover.{ext}").is_file()
+                for ext in ("jpg", "jpeg", "png", "gif", "webp")
+            )
         return render(
-            request, "book.html", "library", book=book, manifest=manifest,
-            panel_data=panels, active_job=job, events=db.events(limit=30, book_id=book_id),
-            framing_status=_framing_status(ctx.settings, book),
-            book_metadata=db.get_book_metadata(book_id),
-            book_review_policy=db.get_book_review_policy(book_id),
-            effective_review_policy=db.effective_review_policy(
-                book, ctx.settings.review_policy
+            request, "publication.html", "library",
+            publication=item, tab=tab, page=page, pages=page_pages,
+            return_to=safe_return(
+                return_to,
+                series_url(
+                    str(item["sources"][0].get("library_id") or ""),
+                    str(item["series"]),
+                ) if item.get("sources") else "/library",
+            ),
+            current_url=str(request.url),
+            page_rows=page_rows, page_total=len(rows), per_page=per_page,
+            page_prev_url=page_url(
+                f"/library/publications/{item['logical_id']}",
+                {"tab": tab, "severity": severity, "flagged": "1" if flagged else "",
+                 "return_to": return_to},
+                page - 1,
+            ) if page > 1 else "",
+            page_next_url=page_url(
+                f"/library/publications/{item['logical_id']}",
+                {"tab": tab, "severity": severity, "flagged": "1" if flagged else "",
+                 "return_to": return_to},
+                page + 1,
+            ) if page < page_pages else "",
+            severity=severity, flagged=flagged,
+            panel_count=panel_count, review_counts=review_counts,
+            activity=activity, activity_total=activity_total,
+            activity_page=activity_page, activity_pages=activity_pages,
+            activity_prev_url=page_url(
+                f"/library/publications/{item['logical_id']}",
+                {"tab": "activity", "event_level": event_level,
+                 "return_to": return_to},
+                activity_page - 1,
+            ) if activity_page > 1 else "",
+            activity_next_url=page_url(
+                f"/library/publications/{item['logical_id']}",
+                {"tab": "activity", "event_level": event_level,
+                 "return_to": return_to},
+                activity_page + 1,
+            ) if activity_page < activity_pages else "",
+            event_level=event_level or "",
+            manifest=manifest, metadata=metadata, metadata_fields=fields,
+            artifacts=artifacts,
+            book=book,
+            book_metadata=metadata,
+            book_review_policy=db.get_book_review_policy(book_id) if book_id else None,
+            effective_review_policy=(
+                db.effective_review_policy(book, ctx.settings.review_policy)
+                if book else ctx.settings.review_policy
+            ),
+            framing_status=_framing_status(ctx.settings, book) if book else {
+                "policy": None, "recorded": False, "outdated": False,
+                "current_policy": ctx.settings.framing,
+            },
+            active_job=db.active_job_for(book_id) if book_id else None,
+            exporter_outdated=bool(
+                book and book.get("exporter_version")
+                and book.get("exporter_version") != KFX_EXPORTER_VERSION
             ),
         )
 
+    @app.get("/library/publications/{logical_id}",
+             response_class=HTMLResponse, dependencies=[Depends(_require_read)])
+    def ui_publication(request: Request, logical_id: str, tab: str = "summary",
+                       page: int = 1, severity: str = "all",
+                       flagged: bool = False,
+                       event_level: str | None = None,
+                       return_to: str | None = None) -> HTMLResponse:
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        item = projection.by_id.get(logical_id)
+        if item is None:
+            raise HTTPException(404, "publication not found")
+        return publication_page(request, projection, item, tab=tab, page=page,
+                                severity=severity, flagged=flagged,
+                                event_level=event_level, return_to=return_to)
+
+    def source_page(request: Request, book: dict[str, Any],
+                    projection: Any | None = None,
+                    return_to: str | None = None) -> HTMLResponse:
+        projection = projection or build_projection(ctx.settings, db, cache_only=True)
+        item = find_book_view(projection, int(book["id"]))
+        logical = db.get_logical_book(int(book["id"]))
+        suppression = next(
+            (row for row in db.list_source_suppressions()
+             if int(row.get("source_book_id") or 0) == int(book["id"])),
+            None,
+        )
+        return render(
+            request, "source.html", "library", book=_book_public(book, ctx.settings),
+            publication=item, logical=logical, suppression=suppression,
+            return_to=safe_return(return_to, "/library"), current_url=str(request.url),
+            events=db.events(book_id=int(book["id"]), limit=20),
+            metadata=db.get_book_metadata(int(book["id"])) or {},
+            active_job=db.active_job_for(int(book["id"])),
+        )
+
+    @app.get("/library/sources/{book_id}", response_class=HTMLResponse,
+             dependencies=[Depends(_require_read)])
+    def ui_source(request: Request, book_id: int,
+                  return_to: str | None = None) -> HTMLResponse:
+        return source_page(request, book_or_404(book_id), return_to=return_to)
+
+    @app.get("/books/{book_id}", response_class=HTMLResponse,
+             dependencies=[Depends(_require_read)])
+    def ui_book(request: Request, book_id: int, tab: str = "summary",
+                page: int = 1, severity: str = "all", flagged: bool = False,
+                event_level: str | None = None,
+                return_to: str | None = None) -> HTMLResponse:
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        item = find_book_view(projection, book_id)
+        if item is None:
+            logical = db.get_logical_book(book_id)
+            if logical:
+                item = projection.by_id.get(str(logical.get("logical_id") or ""))
+        if item is None:
+            return source_page(request, book_or_404(book_id), projection)
+        return publication_page(request, projection, item, tab=tab, page=page,
+                                severity=severity, flagged=flagged,
+                                event_level=event_level, return_to=return_to)
+
     @app.get("/books/{book_id}/gallery", response_class=HTMLResponse,
              dependencies=[Depends(_require_read)])
-    def ui_gallery(request: Request, book_id: int,
-                   severity: str = "all", reason: str = "") -> HTMLResponse:
+    def ui_gallery(request: Request, book_id: int, severity: str = "all",
+                   reason: str = "", page: int = 1, per_page: int = 24,
+                   return_to: str | None = None) -> HTMLResponse:
         book = _book_public(book_or_404(book_id), ctx.settings)
         pages = []
         if book.get("metadata_relpath"):
@@ -1200,8 +1688,8 @@ def create_app(
                         for path in preview_dir.glob("preview-p*")
                         if path.is_file()
                     } if preview_dir.is_dir() else {}
-                    for page in panel_data.get("pages", []):
-                        review = page.get("review") or {}
+                    for panel_page in panel_data.get("pages", []):
+                        review = panel_page.get("review") or {}
                         reasons = review.get("reasons", []) or []
                         page_severity = review.get("severity", "none")
                         if severity != "all" and page_severity != severity:
@@ -1210,67 +1698,182 @@ def create_app(
                             str(item) for item in reasons
                         ).casefold():
                             continue
-                        pages.append(
-                            {
-                                "index": page.get("index", 0),
-                                "number": int(page.get("index", 0)) + 1,
-                                "panels": len(page.get("panels", [])),
-                                "severity": page_severity,
-                                "reasons": reasons,
-                                "has_preview": (page.get("index", 0) + 1) in previews,
-                            }
-                        )
+                        pages.append({
+                            "index": panel_page.get("index", 0),
+                            "number": int(panel_page.get("index", 0)) + 1,
+                            "panels": len(panel_page.get("panels", [])),
+                            "severity": page_severity,
+                            "reasons": reasons,
+                            "has_preview": (panel_page.get("index", 0) + 1) in previews,
+                        })
+        per_page = max(6, min(per_page, 100))
+        total = len(pages)
+        page_count = max(1, (total + per_page - 1) // per_page)
+        page = max(1, min(page, page_count))
+        shown = pages[(page - 1) * per_page:page * per_page]
+        query = {"severity": severity, "reason": reason, "per_page": per_page,
+                 "return_to": return_to}
         return render(
-            request, "gallery.html", "library", book=book, pages=pages,
-            severity=severity, reason=reason,
+            request, "gallery.html", "library", book=book, pages=shown,
+            severity=severity, reason=reason, total=total, page=page,
+            pages_count=page_count, per_page=per_page,
+            prev_url=page_url(f"/books/{book_id}/gallery", query, page - 1) if page > 1 else "",
+            next_url=page_url(f"/books/{book_id}/gallery", query, page + 1) if page < page_count else "",
+            publication=find_book_view(
+                build_projection(ctx.settings, db, cache_only=True), book_id
+            ),
+            return_to=safe_return(return_to, f"/books/{book_id}"),
+            current_url=str(request.url),
         )
 
     @app.get("/books/{book_id}/edit", response_class=HTMLResponse,
              dependencies=[Depends(_require_read)])
-    def ui_editor(request: Request, book_id: int, page: int = 1) -> HTMLResponse:
+    def ui_editor(request: Request, book_id: int, page: int = 1,
+                  return_to: str | None = None) -> HTMLResponse:
         book = _book_public(book_or_404(book_id), ctx.settings)
         return render(
-            request, "editor.html", "review", book=book, initial_page=max(1, page),
+            request, "editor.html", "library", book=book, initial_page=max(1, page),
+            return_to=safe_return(return_to, f"/books/{book_id}"),
         )
 
     @app.get("/queue", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
-    def ui_queue(request: Request) -> HTMLResponse:
+    def ui_queue(request: Request, view: str = "active", page: int = 1,
+                 per_page: int = 25, state: str | None = None) -> HTMLResponse:
+        states = None
+        if view == "active" and not state:
+            states = ("queued", "detecting", "exporting", "validating", "publishing")
+        total = db.count_jobs(state=state, states=states)
+        per_page = max(5, min(per_page, 100))
+        pages = max(1, (total + per_page - 1) // per_page)
+        page = max(1, min(page, pages))
+        jobs = db.list_jobs(state=state, states=states, limit=per_page,
+                            offset=(page - 1) * per_page)
+        query = {"view": view, "state": state, "per_page": per_page}
         return render(
-            request, "queue.html", "queue", jobs=db.list_jobs(limit=300),
-            paused=db.get_state("worker_paused") == "1", counts=db.overview_counts(),
+            request, "queue.html", "queue", jobs=jobs, total=total,
+            page=page, pages=pages, per_page=per_page, view=view, state=state or "",
+            paused=db.get_state("worker_paused") == "1",
+            counts=db.overview_counts(),
+            prev_url=page_url("/queue", query, page - 1) if page > 1 else "",
+            next_url=page_url("/queue", query, page + 1) if page < pages else "",
         )
 
     @app.get("/review", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
-    def ui_review(request: Request) -> HTMLResponse:
-        books = [
-            _book_public(b, ctx.settings)
-            for b in db.list_books(review=True, limit=500)
-        ]
-        return render(request, "review.html", "review", books=books)
-
-    @app.get("/history", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
-    def ui_history(request: Request) -> HTMLResponse:
+    def ui_review(request: Request, severity: str = "blocking",
+                  page: int = 1, per_page: int = 25, q: str | None = None,
+                  series: str | None = None) -> HTMLResponse:
+        if severity not in {"blocking", "advisory"}:
+            severity = "blocking"
+        if series:
+            books = [
+                _book_public(book, ctx.settings)
+                for book in db.list_books(review=True if severity == "blocking" else None,
+                                          series=series, limit=10000)
+            ]
+            if severity == "advisory":
+                books = [book for book in books if book["review_reasons"]
+                         and not book["review_required"]]
+        else:
+            books = [
+                _book_public(book, ctx.settings)
+                for book in db.list_review_books(severity=severity, limit=10000)
+            ]
+        if q:
+            needle = q.casefold()
+            books = [
+                book for book in books
+                if needle in str(book.get("title") or "").casefold()
+                or needle in str(book.get("series") or "").casefold()
+                or needle in str(book.get("relative_path") or "").casefold()
+            ]
+        total = len(books)
+        per_page = max(5, min(per_page, 100))
+        pages = max(1, (total + per_page - 1) // per_page)
+        page = max(1, min(page, pages))
+        shown = books[(page - 1) * per_page:page * per_page]
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        for book in shown:
+            book["publication"] = find_book_view(projection, int(book["id"]))
+        query = {"severity": severity, "q": q, "series": series, "per_page": per_page}
+        blocking_total = db.count_books(review_state="blocking")
+        advisory_total = db.count_books(review_state="advisory")
         return render(
-            request, "history.html", "history", events=db.events(limit=200),
-            jobs=db.list_jobs(limit=200),
+            request, "review.html", "review", books=shown, total=total,
+            page=page, pages=pages, per_page=per_page, severity=severity,
+            q=q or "", series=series or "", blocking_total=blocking_total,
+            advisory_total=advisory_total,
+            prev_url=page_url("/review", query, page - 1) if page > 1 else "",
+            next_url=page_url("/review", query, page + 1) if page < pages else "",
         )
 
-    @app.get("/settings", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
-    def ui_settings(request: Request) -> HTMLResponse:
+    @app.get("/activity", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
+    def ui_activity(request: Request, tab: str = "jobs", page: int = 1,
+                    per_page: int = 25, level: str | None = None,
+                    q: str | None = None) -> HTMLResponse:
+        if tab not in {"jobs", "events", "deliveries"}:
+            tab = "jobs"
+        per_page = max(5, min(per_page, 100))
+        jobs: list[dict[str, Any]] = []
+        events: list[dict[str, Any]] = []
+        deliveries: list[dict[str, Any]] = []
+        if tab == "jobs":
+            total = db.count_jobs(search=q)
+            pages = max(1, (total + per_page - 1) // per_page)
+            page = max(1, min(page, pages))
+            jobs = db.list_jobs(search=q, limit=per_page, offset=(page - 1) * per_page)
+        elif tab == "events":
+            total = db.count_events(level=level, search=q)
+            pages = max(1, (total + per_page - 1) // per_page)
+            page = max(1, min(page, pages))
+            events = db.events(limit=per_page, offset=(page - 1) * per_page,
+                               level=level, search=q)
+        else:
+            total = db.count_cwa_handoffs()
+            pages = max(1, (total + per_page - 1) // per_page)
+            page = max(1, min(page, pages))
+            deliveries = db.list_cwa_handoffs(limit=per_page, offset=(page - 1) * per_page)
+        query = {"tab": tab, "level": level, "q": q, "per_page": per_page}
         return render(
-            request, "settings.html", "settings",
+            request, "activity.html", "activity", tab=tab, jobs=jobs,
+            events=events, deliveries=deliveries, total=total, page=page,
+            pages=pages, per_page=per_page, level=level or "", q=q or "",
+            cwa_status=cwa_service.status(ctx.settings, db),
+            cwa_counts=db.cwa_counts(),
+            prev_url=page_url("/activity", query, page - 1) if page > 1 else "",
+            next_url=page_url("/activity", query, page + 1) if page < pages else "",
+        )
+
+    @app.get("/history", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
+    def ui_history(request: Request) -> RedirectResponse:
+        return RedirectResponse("/activity", status_code=303)
+
+    @app.get("/plan", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
+    def ui_plan(request: Request) -> RedirectResponse:
+        return RedirectResponse("/library?state=exceptions", status_code=303)
+
+    @app.get("/settings", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
+    def ui_settings(request: Request, tab: str = "general") -> HTMLResponse:
+        tabs = {"general", "integrations", "detection", "publication", "automation"}
+        if tab not in tabs:
+            tab = "general"
+        return render(
+            request, "settings.html", "settings", tab=tab,
             libraries=db.list_libraries(), paused=db.get_state("worker_paused") == "1",
             counts=db.overview_counts(),
-            reexport_count=len(db.list_reexport_candidates()),
             cwa_status=cwa_service.status(ctx.settings, db),
         )
 
-    @app.get("/system", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
+    @app.get("/settings/system", response_class=HTMLResponse,
+             dependencies=[Depends(_require_read)])
     def ui_system(request: Request) -> HTMLResponse:
         return render(
-            request, "system.html", "system", doctor=doctor_report(),
+            request, "system.html", "settings", doctor=doctor_report(),
             counts=db.overview_counts(), paused=db.get_state("worker_paused") == "1",
         )
+
+    @app.get("/system", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
+    def ui_system_legacy(request: Request) -> RedirectResponse:
+        return RedirectResponse("/settings/system", status_code=303)
 
     # ---- UI actions ------------------------------------------------
 
@@ -1278,19 +1881,134 @@ def create_app(
         sep = "&" if "?" in to else "?"
         return RedirectResponse(f"{to}{sep}msg={message}", status_code=303)
 
+    def safe_return(value: str | None, fallback: str) -> str:
+        value = str(value or "")
+        return value if value.startswith("/") and not value.startswith("//") else fallback
+
+    def queue_message(exc: Exception) -> str:
+        return "queue+rejected: " + str(exc).replace(" ", "+")
+
     @app.post("/ui/scan", dependencies=[Depends(_require_write)])
     def ui_scan(request: Request) -> RedirectResponse:
         ctx.scan_now.set()
         return redirect(request, "/queue", "scan+requested")
 
+    @app.post("/ui/library/bulk", dependencies=[Depends(_require_write)])
+    async def ui_library_bulk(request: Request):
+        form = await request.form()
+        selected = [str(x) for x in form.getlist("logical_id") if str(x)]
+        action = str(form.get("bulk_action") or "queue")
+        scope = str(form.get("scope") or "page")
+        return_to = safe_return(str(form.get("return_to") or ""), "/library")
+        projection = build_projection(ctx.settings, db)
+        if scope in {"filtered", "all"}:
+            library_id = str(form.get("library_id") or "")
+            series = str(form.get("series") or "")
+            series_items = projection.series_items(library_id, series)
+            if scope == "filtered":
+                series_items = filter_series_items(
+                    series_items,
+                    state=str(form.get("state") or "all"),
+                    q=str(form.get("q") or "") or None,
+                )
+            selected = [item["logical_id"] for item in series_items
+                        if action_eligible(item, action)]
+        else:
+            selected = [
+                logical_id for logical_id in selected
+                if (item := projection.by_id.get(logical_id))
+                and action_eligible(item, action)
+            ]
+        if not selected:
+            return redirect(request, return_to, "no+eligible+publications+in+selection")
+        if action == "download":
+            if len(selected) > 100:
+                return redirect(request, return_to, "download+supports+up+to+100+selected+publications")
+            book_ids: list[int] = []
+            for logical_id in selected:
+                item = projection.by_id.get(logical_id)
+                if item and item.get("book_id") and item.get("output_url"):
+                    book_ids.append(int(item["book_id"]))
+            if not book_ids:
+                return redirect(request, return_to, "no+published+KFX+in+selection")
+            return zip_response(book_ids)
+        try:
+            result = queue_publications(
+                ctx.settings, db, selected,
+                allow_existing=action == "reexport",
+                projection=projection,
+            )
+        except PublicationError as exc:
+            return redirect(request, return_to, queue_message(exc))
+        queued = int(result["queued"])
+        return redirect(
+            request, return_to,
+            f"{queued}+publications+queued" if action == "queue"
+            else f"{queued}+publications+re-export+queued",
+        )
+
+    @app.post("/ui/publications/{logical_id}/queue",
+              dependencies=[Depends(_require_write)])
+    async def ui_publication_queue(request: Request, logical_id: str) -> RedirectResponse:
+        form = await request.form()
+        action = str(form.get("action") or "convert")
+        if action not in {"convert", "redetect", "reexport"}:
+            action = "convert"
+        return_to = safe_return(str(form.get("return_to") or ""),
+                                f"/library/publications/{logical_id}")
+        try:
+            queue_publications(
+                ctx.settings, db, [logical_id],
+                action="redetect" if action == "redetect" else "convert",
+                allow_existing=action in {"reexport", "redetect"},
+            )
+        except PublicationError as exc:
+            return redirect(request, return_to, queue_message(exc))
+        return redirect(request, return_to, "publication+queued")
+
+    @app.post("/ui/series/mode", dependencies=[Depends(_require_write)])
+    async def ui_series_mode(request: Request) -> RedirectResponse:
+        form = await request.form()
+        library_id = str(form.get("library_id") or "")
+        series = str(form.get("series") or "")
+        mode = str(form.get("publication_mode") or "volume")
+        return_to = safe_return(str(form.get("return_to") or ""),
+                                "/library")
+        if library_id and series and mode in {"volume", "chapter"}:
+            db.set_series_publication_mode(library_id, series, mode)
+        return redirect(request, return_to, "series+publication+mode+updated")
+
+    @app.post("/ui/series/settings", dependencies=[Depends(_require_write)])
+    async def ui_series_settings_update(request: Request) -> RedirectResponse:
+        form = await request.form()
+        library_id = str(form.get("library_id") or "")
+        series = str(form.get("series") or "")
+        mode = str(form.get("publication_mode") or "volume")
+        policy = str(form.get("policy") or "inherit")
+        return_to = safe_return(str(form.get("return_to") or ""), "/library")
+        if library_id and series:
+            if mode in {"volume", "chapter"}:
+                db.set_series_publication_mode(library_id, series, mode)
+            if policy == "inherit":
+                db.set_series_review_policy(library_id, series, None)
+            elif policy in {"require", "warn", "full-page"}:
+                db.set_series_review_policy(library_id, series, policy)
+        return redirect(request, return_to, "series+settings+updated")
+
     @app.post("/ui/books/{book_id}/convert", dependencies=[Depends(_require_write)])
     def ui_convert(request: Request, book_id: int) -> RedirectResponse:
-        enqueue(book_id, "convert")
+        try:
+            enqueue(book_id, "convert")
+        except HTTPException as exc:
+            return redirect(request, f"/books/{book_id}", queue_message(Exception(exc.detail)))
         return redirect(request, f"/books/{book_id}", "conversion+queued")
 
     @app.post("/ui/books/{book_id}/redetect", dependencies=[Depends(_require_write)])
     def ui_redetect(request: Request, book_id: int) -> RedirectResponse:
-        enqueue(book_id, "redetect")
+        try:
+            enqueue(book_id, "redetect")
+        except HTTPException as exc:
+            return redirect(request, f"/books/{book_id}", queue_message(Exception(exc.detail)))
         return redirect(request, f"/books/{book_id}", "redetection+queued")
 
     @app.post("/ui/jobs/{job_id}/cancel", dependencies=[Depends(_require_write)])
@@ -1301,8 +2019,16 @@ def create_app(
 
     @app.post("/ui/jobs/{job_id}/retry", dependencies=[Depends(_require_write)])
     def ui_retry(request: Request, job_id: int) -> RedirectResponse:
-        job_or_404(job_id)
-        db.retry_job(job_id)
+        job = job_or_404(job_id)
+        try:
+            validate_book_queue(
+                ctx.settings, db, book_or_404(int(job["book_id"])),
+                action=str(job.get("action") or "convert"),
+            )
+            db.retry_job(job_id)
+        except (PublicationError, HTTPException) as exc:
+            detail = getattr(exc, "detail", str(exc))
+            return redirect(request, "/queue", queue_message(Exception(detail)))
         return redirect(request, "/queue", "retry+queued")
 
     @app.post("/ui/jobs/{job_id}/priority", dependencies=[Depends(_require_write)])
@@ -1461,20 +2187,93 @@ def create_app(
         )
 
     def build_current_plan():
-        series = set(db.list_series_names())
-        aliases = {
-            row["alias"]: row["canonical"]
-            for row in db.list_series_aliases()
-            if row.get("alias") and row.get("canonical")
+        return build_publication_plan(ctx.settings, db)
+
+    @app.get("/api/series", dependencies=[Depends(_require_read)])
+    def api_series(library: str | None = None, q: str | None = None,
+                   limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        rows = projection.series_rows
+        if library:
+            rows = [row for row in rows if row["library_id"] == library]
+        if q:
+            needle = q.casefold()
+            rows = [row for row in rows if needle in row["series"].casefold()]
+        total = len(rows)
+        limit = max(1, min(limit, 500))
+        offset = max(0, offset)
+        return {"series": rows[offset:offset + limit], "total": total,
+                "limit": limit, "offset": offset}
+
+    @app.get("/api/publications", dependencies=[Depends(_require_read)])
+    def api_publications(library: str | None = None, series: str | None = None,
+                         ready: bool | None = None, limit: int = 100,
+                         offset: int = 0) -> dict[str, Any]:
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        rows = projection.items
+        if library:
+            rows = [row for row in rows
+                    if row["sources"] and row["sources"][0].get("library_id") == library]
+        if series:
+            rows = [row for row in rows if row["series"] == series]
+        if ready is not None:
+            rows = [row for row in rows if bool(row["ready"]) is ready]
+        total = len(rows)
+        limit = max(1, min(limit, 500))
+        offset = max(0, offset)
+        cleaned = []
+        for row in rows[offset:offset + limit]:
+            cleaned.append({
+                key: value for key, value in row.items()
+                if key not in {"plan_item", "book", "logical", "metadata"}
+            })
+        return {"publications": cleaned, "total": total,
+                "limit": limit, "offset": offset}
+
+    @app.get("/api/publications/{logical_id}", dependencies=[Depends(_require_read)])
+    def api_publication(logical_id: str) -> dict[str, Any]:
+        projection = build_projection(ctx.settings, db, cache_only=True)
+        item = projection.by_id.get(logical_id)
+        if item is None:
+            raise HTTPException(404, "publication not found")
+        cleaned = {
+            key: value for key, value in item.items()
+            if key not in {"plan_item", "book", "logical", "metadata"}
         }
-        return build_plan(
-            ctx.settings, db,
-            mangarr_series=load_series_details(
-                ctx.settings, db, series,
-                provider_ids=db.list_series_provider_ids(),
-                series_aliases=aliases,
-            ),
-        )
+        cleaned["book"] = _book_public(item["book"], ctx.settings) if item.get("book") else None
+        cleaned["metadata"] = item.get("metadata") or {}
+        return cleaned
+
+    @app.post("/api/publications/queue", dependencies=[Depends(_require_write)])
+    async def api_publications_queue(request: Request) -> dict[str, Any]:
+        payload = await request.json()
+        if not isinstance(payload, dict) or not payload.get("confirm"):
+            raise HTTPException(400, "confirm=true is required to queue publications")
+        selected = [str(value) for value in payload.get("logical_ids", []) if str(value)]
+        requested = str(payload.get("action") or "convert")
+        if requested not in {"convert", "redetect", "reexport"}:
+            raise HTTPException(400, "action must be convert, reexport or redetect")
+        try:
+            return queue_publications(
+                ctx.settings, db, selected,
+                action="redetect" if requested == "redetect" else "convert",
+                allow_existing=bool(payload.get("allow_existing", False))
+                or requested in {"reexport", "redetect"},
+            )
+        except PublicationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/deliveries", dependencies=[Depends(_require_read)])
+    def api_deliveries(status: str | None = None, limit: int = 100,
+                       offset: int = 0) -> dict[str, Any]:
+        limit = max(1, min(limit, 500))
+        offset = max(0, offset)
+        return {
+            "deliveries": db.list_cwa_handoffs(status=status, limit=limit, offset=offset),
+            "total": db.count_cwa_handoffs(status=status),
+            "limit": limit, "offset": offset,
+            "status": cwa_service.status(ctx.settings, db),
+        }
 
     @app.get("/api/plan", dependencies=[Depends(_require_read)])
     def api_plan() -> dict[str, Any]:
@@ -1488,74 +2287,27 @@ def create_app(
         selected = [str(x) for x in payload.get("logical_ids", []) if str(x)]
         if not selected:
             raise HTTPException(400, "logical_ids must contain at least one item")
-        plan = build_current_plan()
-        ready = {item.logical_id for item in plan.items if item.ready}
-        if any(logical_id not in ready for logical_id in selected):
-            raise HTTPException(
-                400,
-                "selected items are incomplete or ambiguous and cannot be queued",
-            )
-        book_ids = commit_plan(ctx.settings, db, plan, selected)
-        queued = 0
-        for book_id in book_ids:
-            _job, created = db.enqueue(
-                book_id, max_attempts=ctx.settings.max_attempts,
-                profile=ctx.settings.profile,
-            )
-            if created:
-                queued += 1
-        return {"queued": queued, "book_ids": book_ids,
-                "logical_ids": selected}
-
-    @app.get("/plan", response_class=HTMLResponse, dependencies=[Depends(_require_read)])
-    def ui_plan(request: Request, series: str | None = None,
-                status: str | None = None) -> HTMLResponse:
-        plan = build_current_plan()
-        payload = plan.to_dict()
-        series_options = sorted({
-            str(item.get("series") or "") for item in payload["items"]
-            if item.get("series")
-        }, key=str.casefold)
-        items = payload["items"]
-        if series:
-            items = [item for item in items if item.get("series") == series]
-        if status in {"ready", "incomplete", "ambiguous"}:
-            if status == "ready":
-                items = [item for item in items if item.get("ready")]
-            elif status == "ambiguous":
-                items = [item for item in items if item.get("ambiguous")]
-            else:
-                items = [
-                    item for item in items
-                    if not item.get("ready") and not item.get("ambiguous")
-                ]
-        payload["items"] = items
-        return render(
-            request, "plan.html", "plan", plan=payload,
-            series_options=series_options, selected_series=series or "",
-            selected_status=status or "", shown_items=len(items),
-        )
+        try:
+            result = queue_publications(ctx.settings, db, selected)
+        except PublicationError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {
+            "queued": result["queued"],
+            "book_ids": [job["book_id"] for job in result["jobs"]],
+            "logical_ids": result["logical_ids"],
+        }
 
     @app.post("/ui/plan/queue", dependencies=[Depends(_require_write)])
     async def ui_plan_queue(request: Request) -> RedirectResponse:
         form = await request.form()
         selected = [str(x) for x in form.getlist("logical_id") if str(x)]
         if str(form.get("confirm", "")) != "on" or not selected:
-            return redirect(request, "/plan", "plan+selection+confirmation+required")
-        plan = build_current_plan()
-        ready = {item.logical_id for item in plan.items if item.ready}
-        if any(logical_id not in ready for logical_id in selected):
-            return redirect(request, "/plan", "plan+selection+not+ready")
-        book_ids = commit_plan(ctx.settings, db, plan, selected)
-        queued = 0
-        for book_id in book_ids:
-            _job, created = db.enqueue(
-                book_id, max_attempts=ctx.settings.max_attempts,
-                profile=ctx.settings.profile,
-            )
-            if created:
-                queued += 1
-        return redirect(request, "/plan", f"plan+queued+{queued}")
+            return redirect(request, "/library", "plan+selection+confirmation+required")
+        try:
+            result = queue_publications(ctx.settings, db, selected)
+        except PublicationError:
+            return redirect(request, "/library", "plan+selection+not+ready")
+        return redirect(request, "/library", f"plan+queued+{result['queued']}")
 
     @app.get("/api/cwa/status", dependencies=[Depends(_require_read)])
     def api_cwa_status() -> dict[str, Any]:
@@ -1575,14 +2327,15 @@ def create_app(
     async def ui_cwa_submit_completed(request: Request) -> RedirectResponse:
         form = await request.form()
         if str(form.get("confirm", "")) != "on":
-            return redirect(request, "/settings", "cwa+submit+confirmation+required")
+            return redirect(request, "/activity?tab=deliveries",
+                            "cwa+submit+confirmation+required")
         try:
             result = cwa_service.submit_completed(ctx.settings, db)
         except Exception as exc:
             log.warning("CWA submit completed failed: %s", exc)
-            return redirect(request, "/settings", "cwa+submit+failed")
+            return redirect(request, "/activity?tab=deliveries", "cwa+submit+failed")
         return redirect(
-            request, "/settings",
+            request, "/activity?tab=deliveries",
             f"cwa+submitted+{result['submitted']}+failed+{result['failed']}+skipped+{result['skipped']}",
         )
 
@@ -1614,12 +2367,13 @@ def create_app(
         library_id = str(form.get("library_id") or "")
         series = str(form.get("series") or "")
         policy = str(form.get("policy") or "")
+        return_to = safe_return(str(form.get("return_to") or ""), "/settings/series")
         if library_id and series:
             if policy in {"inherit", ""}:
                 db.set_series_review_policy(library_id, series, None)
             elif policy in {"require", "warn", "full-page"}:
                 db.set_series_review_policy(library_id, series, policy)
-        return redirect(request, "/settings/series", "series+policy+updated")
+        return redirect(request, return_to, "series+policy+updated")
 
     @app.post("/ui/series/alias", dependencies=[Depends(_require_write)])
     async def ui_series_alias(request: Request) -> RedirectResponse:
@@ -1627,12 +2381,13 @@ def create_app(
         library_id = str(form.get("library_id") or "")
         alias = str(form.get("alias") or "").strip()
         canonical = str(form.get("canonical") or "").strip() or None
+        return_to = safe_return(str(form.get("return_to") or ""), "/settings/series")
         if library_id and alias:
             try:
                 db.set_series_alias(library_id, alias, canonical)
             except Exception:
-                return redirect(request, "/settings/series", "alias+update+failed")
-        return redirect(request, "/settings/series", "series+alias+updated")
+                return redirect(request, return_to, "alias+update+failed")
+        return redirect(request, return_to, "series+alias+updated")
 
     @app.post("/ui/books/reexport", dependencies=[Depends(_require_write)])
     async def ui_books_reexport(request: Request) -> RedirectResponse:
@@ -1643,29 +2398,27 @@ def create_app(
                 "bulk+re-export+requires+confirmation",
             )
         candidates = db.list_reexport_candidates()
-        queued = 0
-        active = 0
-        failed = 0
-        for book in candidates:
-            try:
-                _job_id, created = db.enqueue(
-                    book["id"], action="convert",
-                    max_attempts=ctx.settings.max_attempts,
-                    profile=ctx.settings.profile,
-                )
-            except Exception:
-                failed += 1
-                continue
-            if created:
-                queued += 1
-            else:
-                active += 1
+        projection = build_projection(ctx.settings, db)
+        selected = [
+            item["logical_id"] for book in candidates
+            if (item := find_book_view(projection, int(book["id"])))
+        ]
+        queued = active = failed = 0
+        try:
+            result = queue_publications(
+                ctx.settings, db, selected, allow_existing=True,
+                projection=projection,
+            )
+            queued = int(result["queued"])
+            active = int(result["already_active"])
+        except PublicationError:
+            failed = len(candidates)
         message = f"queued+{queued}+cached+re-exports"
         if active:
             message += f";+{active}+already+active"
         if failed:
             message += f";+{failed}+failed"
-        return redirect(request, "/settings", message)
+        return redirect(request, "/library", message)
 
     return app
 

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Account — PanelForge{% endblock %}
 {% block content %}
+<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/settings">Settings</a><span aria-hidden="true">/</span><span>Account</span></nav>
 <div class="panel auth-panel">
   <h1>Administrator account</h1>
   {% if message %}<div class="flash">{{ message }}</div>{% endif %}

@@ -4,14 +4,21 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC15 unified publication Library (2026-12-06):** series-first publication
+  Library with cover grid/list, physical + virtual + legacy publications,
+  source/exceptions/settings tabs, per-series volume/chapter mode and one
+  queue authority across UI/API/scanner/retries/re-exports/redetection. Book
+  details are compact and tabbed with paginated pages/events and independent
+  coverage/conversion/review/CWA statuses. Plan is no longer top-level; System
+  is under Settings and CWA delivery management is under Activity. No second
+  persistent projection; page renders use cached provider data only. See
+  decision 0023.
 - **RC14 CWA confirmation/reconciliation (2026-12-06):** CWA requests are
   content-addressed; same-revision retries reuse the request; reconciliation
   scans all confirmation/error files and recovers late confirmations while
   rejecting stale revisions and marking logical/record conflicts uncertain.
   Uncertain/failed handoffs do not auto-resubmit. Operator pass:
-  `panelforge cwa-reconcile --config-dir /config [--json]`. See decision 0024
-  and `docs/release-0.1.0-rc.14.md`. RC15 remains preserved separately on
-  `rc15-publication-library` and is not merged.
+  `panelforge cwa-reconcile --config-dir /config [--json]`. See decision 0024.
 - **RC13 virtual publication fixes (2026-12-05):** virtual volume metadata uses
   the shared physical pipeline and planner volume identity; OPF author,
   language, series index, edition, provider IDs, logical ID and cover are

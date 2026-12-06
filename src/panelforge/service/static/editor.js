@@ -15,6 +15,8 @@
   const candidateSelect = document.getElementById("candidate-select");
   const pageInput = document.getElementById("page-number");
   const pageIndicator = document.getElementById("page-indicator");
+  const toolbar = root.querySelector(".editor-toolbar");
+  let lastFocused = null;
 
   const state = {
     payload: null, panels: [], selected: new Set(), mode: "select",
@@ -37,6 +39,15 @@
   const contains = (outer, inner) =>
     outer.x <= inner.x + 1e-6 && outer.y <= inner.y + 1e-6 &&
     right(outer) >= right(inner) - 1e-6 && bottom(outer) >= bottom(inner) - 1e-6;
+
+  function setBusy(busy) {
+    if (!toolbar) return;
+    toolbar.querySelectorAll("button, input, select").forEach((el) => {
+      if (busy) { el.dataset.busyWasDisabled = el.disabled ? "1" : "0"; el.disabled = true; }
+      else if (el.dataset.busyWasDisabled !== "1") el.disabled = false;
+    });
+    if (!busy) updateToolbar();
+  }
 
   function setDirty(value = true) {
     state.dirty = value;
@@ -504,7 +515,6 @@
 
   document.getElementById("approve-book").onclick = async () => {
     if (!writable) return;
-    if (!window.confirm("Approve every page in this book? Only do this after inspecting the flagged pages.")) return;
     const resp = await fetch(`/api/books/${bookId}/editor/approve-book`, {
       method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify({ revision: state.revision, queue_export: false, confirm: true }),
@@ -537,11 +547,35 @@
   document.getElementById("prev-flagged").onclick = () => jumpFlagged(-1);
   document.getElementById("next-flagged").onclick = () => jumpFlagged(1);
 
+  function closePreview() {
+    previewModal.classList.add("hidden");
+    previewModal.setAttribute("aria-hidden", "true");
+    if (lastFocused) lastFocused.focus();
+  }
   document.getElementById("preview").onclick = () => {
     if (!state.img.complete) return;
-    state.previewIndex = 0; previewModal.classList.remove("hidden"); drawPreview();
+    lastFocused = document.activeElement;
+    state.previewIndex = 0;
+    previewModal.classList.remove("hidden");
+    previewModal.setAttribute("aria-hidden", "false");
+    document.getElementById("preview-close").focus();
+    drawPreview();
   };
-  document.getElementById("preview-close").onclick = () => previewModal.classList.add("hidden");
+  document.getElementById("preview-close").onclick = closePreview;
+  previewModal.addEventListener("click", (event) => {
+    if (event.target === previewModal) closePreview();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (previewModal.classList.contains("hidden")) return;
+    if (event.key === "Escape") { event.preventDefault(); closePreview(); return; }
+    if (event.key !== "Tab") return;
+    const focusable = [...previewModal.querySelectorAll("button, [href], input, select, [tabindex]:not([tabindex='-1'])")]
+      .filter((el) => !el.disabled);
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  });
   document.getElementById("preview-prev").onclick = () => { state.previewIndex = Math.max(0, state.previewIndex - 1); drawPreview(); };
   document.getElementById("preview-next").onclick = () => { state.previewIndex = Math.min(state.panels.length - 1, state.previewIndex + 1); drawPreview(); };
 
@@ -575,5 +609,6 @@
   window.addEventListener("beforeunload", (evt) => {
     if (state.dirty) { evt.preventDefault(); evt.returnValue = ""; }
   });
-  loadPage(Math.max(1, Number(root.dataset.page) || 1));
+  setBusy(true);
+  loadPage(Math.max(1, Number(root.dataset.page) || 1)).finally(() => setBusy(false));
 })();

@@ -79,8 +79,18 @@ jobs:
           set -e
           trap 'docker rm -f pf-service >/dev/null 2>&1 || true' EXIT
           mkdir -p /tmp/pf-service/{config,panelforge,work,input/manga}
-          cp artifacts/poc/PoC-Manga.cbz "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
-          touch -d '2 days ago' "/tmp/pf-service/input/manga/Test - Ch. 001.cbz"
+          python - <<'PY'
+          import zipfile
+          src = "artifacts/poc/PoC-Manga.cbz"
+          dst = "/tmp/pf-service/input/manga/Test - Vol. 001.cbz"
+          with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+              for item in zin.infolist():
+                  data = zin.read(item.filename)
+                  if item.filename == "ComicInfo.xml":
+                      data = data.replace(b"<Number>1</Number>", b"<Volume>001</Volume>")
+                  zout.writestr(item, data)
+          PY
+          touch -d '2 days ago' "/tmp/pf-service/input/manga/Test - Vol. 001.cbz"
           chmod -R 777 /tmp/pf-service
           COOKIE=/tmp/pf-service/cookies.txt
           docker run -d --name pf-service --cpus=2 --memory=4g             -p 127.0.0.1:18080:8080             -v /tmp/pf-service/config:/config             -v /tmp/pf-service/input:/input:ro             -v /tmp/pf-service/panelforge:/panelforge             -v /tmp/pf-service/work:/work             --user 1000:1000             panelforge:ci
@@ -108,8 +118,8 @@ jobs:
             sleep 1
           done
           test "$STATE" = "completed" -o "$STATE" = "completed_with_warnings"
-          test -s "/tmp/pf-service/panelforge/Books/Test - Ch. 001.kfx"
-          test -s "/tmp/pf-service/panelforge/Metadata/manga/Test - Ch. 001/manifest.json"
+          test -s "/tmp/pf-service/panelforge/Books/Test - Vol. 001.kfx"
+          test -s "/tmp/pf-service/panelforge/Metadata/manga/Test - Vol. 001/manifest.json"
           docker logs pf-service >/tmp/pf-service.log 2>&1 || true
           docker rm -f pf-service >/dev/null 2>&1 || true
 

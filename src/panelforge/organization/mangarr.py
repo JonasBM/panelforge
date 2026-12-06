@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from ..metadata.cache import MetadataCache
@@ -75,8 +76,8 @@ def _provider_failure(exc: Exception) -> tuple[str, str]:
 def load_series_details(settings: ServiceSettings, db: Database,
                         series_names: set[str],
                         provider_ids: dict[str, set[str]] | None = None,
-                        series_aliases: dict[str, str] | None = None
-                        ) -> MangarrData:
+                        series_aliases: dict[str, str] | None = None,
+                        *, cache_only: bool = False) -> MangarrData:
     """Return matched Mangarr details with explicit provider states.
 
     The planner still works without provider data; every unmatched or failed
@@ -91,13 +92,21 @@ def load_series_details(settings: ServiceSettings, db: Database,
         return MangarrData("auth_failed", "Mangarr API key is not configured")
 
     client = MangarrClient(cfg.mangarr_url, cfg.mangarr_api_key)
+    if cache_only and not Path(settings.metadata_cache_path).is_file():
+        return MangarrData("provider_unavailable", "provider cache is not populated")
     cache = MetadataCache(settings.metadata_cache_path)
-    try:
-        series = client.list_series(cache)
-    except Exception as exc:
-        state, detail = _provider_failure(exc)
-        log.warning("Mangarr series list unavailable: %s", detail)
-        return MangarrData(state, detail)
+    if cache_only:
+        hit = cache.get("mangarr", "series-list", allow_stale=True)
+        if not hit or not isinstance(hit[0], list):
+            return MangarrData("provider_unavailable", "provider cache has no series list")
+        series = list(hit[0])
+    else:
+        try:
+            series = client.list_series(cache)
+        except Exception as exc:
+            state, detail = _provider_failure(exc)
+            log.warning("Mangarr series list unavailable: %s", detail)
+            return MangarrData(state, detail)
 
     wanted = {normalize_series_key(name): name for name in series_names if name}
     by_key: dict[str, dict[str, Any]] = {}
@@ -144,15 +153,19 @@ def load_series_details(settings: ServiceSettings, db: Database,
         if not series_id:
             data.series_states[key] = "membership_unavailable"
             continue
-        try:
-            detail = client.series_detail(series_id, cache)
-        except Exception as exc:
-            state, reason = _provider_failure(exc)
-            log.warning("Mangarr detail unavailable for %s: %s", series_id, reason)
-            data.series_states[key] = (
-                "auth_failed" if state == "auth_failed" else "membership_unavailable"
-            )
-            continue
+        if cache_only:
+            hit = cache.get("mangarr", f"series:{series_id}", allow_stale=True)
+            detail = hit[0] if hit and isinstance(hit[0], dict) else None
+        else:
+            try:
+                detail = client.series_detail(series_id, cache)
+            except Exception as exc:
+                state, reason = _provider_failure(exc)
+                log.warning("Mangarr detail unavailable for %s: %s", series_id, reason)
+                data.series_states[key] = (
+                    "auth_failed" if state == "auth_failed" else "membership_unavailable"
+                )
+                continue
         if isinstance(detail, dict) and detail.get("chapters"):
             data.details[key] = detail
             alias = (series_aliases or {}).get(wanted.get(key, ""))

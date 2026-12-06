@@ -235,7 +235,14 @@ CREATE INDEX IF NOT EXISTS source_suppressions_logical_idx
     ON source_suppressions(logical_id);
 """
 
-MIGRATIONS = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4), (5, SCHEMA_V5)]
+SCHEMA_V6 = """
+ALTER TABLE series_settings ADD COLUMN publication_mode TEXT NOT NULL DEFAULT 'volume';
+"""
+
+MIGRATIONS = [
+    (1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3), (4, SCHEMA_V4),
+    (5, SCHEMA_V5), (6, SCHEMA_V6),
+]
 
 
 def utcnow() -> str:
@@ -284,9 +291,14 @@ class Database:
             for version, sql in MIGRATIONS:
                 if version <= current:
                     continue
-                # executescript manages its own transaction boundary. The DDL is
-                # idempotent, so a partial apply can safely be re-run.
-                conn.executescript(sql)
+                # executescript manages its own transaction boundary. Most
+                # schema statements are idempotent; SQLite has no ADD COLUMN IF
+                # NOT EXISTS, so tolerate the duplicate-column retry for v6.
+                try:
+                    conn.executescript(sql)
+                except sqlite3.OperationalError as exc:
+                    if version != 6 or "duplicate column name" not in str(exc):
+                        raise
                 conn.execute(
                     "INSERT OR REPLACE INTO schema_migrations(version, applied_at) VALUES(?, ?)",
                     (version, utcnow()),
@@ -424,6 +436,62 @@ class Database:
                 f"{clause} ORDER BY b.series IS NULL, b.series, b.volume, b.chapter, "
                 "b.relative_path LIMIT ? OFFSET ?",
                 (*params, limit, offset),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def count_books(
+        self,
+        *,
+        library_id: str | None = None,
+        job_state: str | None = None,
+        review: bool | None = None,
+        review_state: str | None = None,
+        search: str | None = None,
+        series: str | None = None,
+    ) -> int:
+        where: list[str] = []
+        params: list[Any] = []
+        if library_id:
+            where.append("b.library_id=?"); params.append(library_id)
+        if job_state:
+            where.append("b.job_state=?"); params.append(job_state)
+        if review is not None:
+            where.append("b.review_required=?"); params.append(int(review))
+        if review_state == "blocking":
+            where.append("b.review_required=1")
+        elif review_state == "advisory":
+            where.append("b.review_required=0 AND b.review_reasons NOT IN ('', '[]')")
+        if series:
+            where.append("b.series=?"); params.append(series)
+        if search:
+            where.append("(b.title LIKE ? OR b.series LIKE ? OR b.relative_path LIKE ?)")
+            pattern = f"%{search}%"
+            params.extend([pattern, pattern, pattern])
+        clause = ("WHERE " + " AND ".join(where)) if where else ""
+        conn = self.connect()
+        try:
+            return int(conn.execute(
+                f"SELECT COUNT(*) FROM books b {clause}", params
+            ).fetchone()[0])
+        finally:
+            conn.close()
+
+    def list_review_books(self, *, severity: str = "blocking", limit: int = 50,
+                          offset: int = 0) -> list[dict[str, Any]]:
+        if severity == "advisory":
+            clause = "b.review_required=0 AND b.review_reasons NOT IN ('', '[]')"
+        else:
+            clause = "b.review_required=1"
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT b.*, l.default_direction AS library_direction FROM books b "
+                "JOIN libraries l ON l.id=b.library_id "
+                f"WHERE {clause} ORDER BY b.series IS NULL, b.series, b.volume, "
+                "b.chapter, b.relative_path LIMIT ? OFFSET ?",
+                (limit, offset),
             ).fetchall()
             return [dict(r) for r in rows]
         finally:
@@ -578,6 +646,57 @@ class Database:
                     "DELETE FROM series_settings WHERE library_id=? AND series=?",
                     (library_id, series),
                 )
+
+    def set_series_publication_mode(
+        self, library_id: str, series: str, mode: str | None
+    ) -> None:
+        if mode not in {None, "", "volume", "chapter"}:
+            raise InputError("publication mode must be volume or chapter")
+        mode = "volume" if mode in {None, ""} else str(mode)
+        with self.transaction() as conn:
+            row = conn.execute(
+                "SELECT review_policy, alias_of FROM series_settings "
+                "WHERE library_id=? AND series=?",
+                (library_id, series),
+            ).fetchone()
+            review_policy = row["review_policy"] if row else None
+            alias_of = row["alias_of"] if row else None
+            conn.execute(
+                "INSERT INTO series_settings(library_id, series, review_policy, "
+                "alias_of, publication_mode, updated_at) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(library_id, series) DO UPDATE SET "
+                "publication_mode=excluded.publication_mode, updated_at=excluded.updated_at",
+                (library_id, series, review_policy, alias_of, mode, utcnow()),
+            )
+
+    def chapter_first_series(self) -> set[str]:
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT series FROM series_settings "
+                "WHERE publication_mode='chapter'"
+            ).fetchall()
+            return {str(row["series"]) for row in rows}
+        finally:
+            conn.close()
+
+    def get_series_publication_mode(self, library_id: str, series: str) -> str:
+        setting = self.get_series_setting(library_id, series) or {}
+        return "chapter" if setting.get("publication_mode") == "chapter" else "volume"
+
+    def find_book_by_logical_id(self, logical_id: str) -> dict[str, Any] | None:
+        conn = self.connect()
+        try:
+            row = conn.execute(
+                "SELECT b.*, l.logical_id, l.source_kind AS logical_source_kind "
+                "FROM logical_books l JOIN books b ON b.id=l.book_id "
+                "WHERE l.logical_id=? ORDER BY CASE WHEN l.source_kind='virtual' "
+                "THEN 0 ELSE 1 END, b.id LIMIT 1",
+                (logical_id,),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
 
     def resolve_series_alias(self, library_id: str, series: str | None) -> str | None:
         if not series:
@@ -811,6 +930,24 @@ class Database:
         finally:
             conn.close()
 
+    def book_metadata_map(self) -> dict[int, dict[str, Any]]:
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT book_id, metadata_json FROM book_metadata"
+            ).fetchall()
+            out: dict[int, dict[str, Any]] = {}
+            for row in rows:
+                try:
+                    data = json.loads(row["metadata_json"])
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(data, dict):
+                    out[int(row["book_id"])] = data
+            return out
+        finally:
+            conn.close()
+
     # ---- logical books and virtual sources ------------------------
 
     def upsert_logical_book(self, book_id: int, *, logical_id: str,
@@ -941,24 +1078,32 @@ class Database:
             conn.close()
 
     def list_cwa_handoffs(self, *, status: str | None = None,
-                          limit: int = 1000) -> list[dict[str, Any]]:
+                          limit: int = 1000, offset: int = 0) -> list[dict[str, Any]]:
+        clause = "WHERE c.status=?" if status else ""
+        params: tuple[Any, ...] = (status,) if status else ()
         conn = self.connect()
         try:
-            if status:
-                rows = conn.execute(
-                    "SELECT c.*, b.title AS book_title, b.relative_path, b.output_relpath "
-                    "FROM cwa_handoff c JOIN books b ON b.id=c.book_id "
-                    "WHERE c.status=? ORDER BY c.updated_at LIMIT ?",
-                    (status, limit),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT c.*, b.title AS book_title, b.relative_path, b.output_relpath "
-                    "FROM cwa_handoff c JOIN books b ON b.id=c.book_id "
-                    "ORDER BY c.updated_at DESC LIMIT ?",
-                    (limit,),
-                ).fetchall()
+            rows = conn.execute(
+                "SELECT c.*, b.title AS book_title, b.series AS book_series, "
+                "b.volume AS book_volume, b.chapter AS book_chapter, "
+                "b.relative_path, b.output_relpath, l.logical_id "
+                "FROM cwa_handoff c JOIN books b ON b.id=c.book_id "
+                "LEFT JOIN logical_books l ON l.book_id=b.id "
+                f"{clause} ORDER BY c.updated_at DESC LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
             return [dict(row) for row in rows]
+        finally:
+            conn.close()
+
+    def count_cwa_handoffs(self, *, status: str | None = None) -> int:
+        clause = "WHERE status=?" if status else ""
+        params: tuple[Any, ...] = (status,) if status else ()
+        conn = self.connect()
+        try:
+            return int(conn.execute(
+                f"SELECT COUNT(*) FROM cwa_handoff {clause}", params
+            ).fetchone()[0])
         finally:
             conn.close()
 
@@ -1428,22 +1573,50 @@ class Database:
             )
             return int(cur.rowcount or 0)
 
-    def list_jobs(self, *, state: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    def _jobs_where(self, *, state: str | None, states: tuple[str, ...] | None,
+                    search: str | None) -> tuple[str, list[Any]]:
+        where: list[str] = []
+        params: list[Any] = []
+        if state:
+            where.append("j.state=?"); params.append(state)
+        if states:
+            marks = ",".join("?" for _ in states)
+            where.append(f"j.state IN ({marks})"); params.extend(states)
+        if search:
+            where.append("(b.title LIKE ? OR b.relative_path LIKE ? OR j.error LIKE ?)")
+            pattern = f"%{search}%"
+            params.extend([pattern, pattern, pattern])
+        return (("WHERE " + " AND ".join(where)) if where else ""), params
+
+    def count_jobs(self, *, state: str | None = None,
+                   states: tuple[str, ...] | None = None,
+                   search: str | None = None) -> int:
+        clause, params = self._jobs_where(state=state, states=states, search=search)
         conn = self.connect()
         try:
-            if state:
-                rows = conn.execute(
-                    "SELECT j.*, b.relative_path, b.title, b.library_id FROM jobs j "
-                    "JOIN books b ON b.id=j.book_id WHERE j.state=? "
-                    "ORDER BY j.priority DESC, j.id DESC LIMIT ?",
-                    (state, limit),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT j.*, b.relative_path, b.title, b.library_id FROM jobs j "
-                    "JOIN books b ON b.id=j.book_id ORDER BY j.id DESC LIMIT ?",
-                    (limit,),
-                ).fetchall()
+            return int(conn.execute(
+                "SELECT COUNT(*) FROM jobs j JOIN books b ON b.id=j.book_id "
+                f"{clause}", params
+            ).fetchone()[0])
+        finally:
+            conn.close()
+
+    def list_jobs(self, *, state: str | None = None, limit: int = 100,
+                  offset: int = 0, states: tuple[str, ...] | None = None,
+                  search: str | None = None) -> list[dict[str, Any]]:
+        clause, params = self._jobs_where(state=state, states=states, search=search)
+        order = "j.priority DESC, j.id ASC" if state in {
+            "queued", "detecting", "exporting", "validating", "publishing"
+        } or states else "j.id DESC"
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                "SELECT j.*, b.relative_path, b.title, b.library_id, "
+                "l.logical_id FROM jobs j JOIN books b ON b.id=j.book_id "
+                "LEFT JOIN logical_books l ON l.book_id=b.id "
+                f"{clause} ORDER BY {order} LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
             return [dict(r) for r in rows]
         finally:
             conn.close()
@@ -1467,18 +1640,41 @@ class Database:
         finally:
             conn.close()
 
-    def events(self, *, limit: int = 50, book_id: int | None = None) -> list[dict[str, Any]]:
+    def _events_where(self, *, book_id: int | None, level: str | None,
+                      search: str | None) -> tuple[str, list[Any]]:
+        where: list[str] = []
+        params: list[Any] = []
+        if book_id is not None:
+            where.append("book_id=?"); params.append(book_id)
+        if level:
+            where.append("level=?"); params.append(level)
+        if search:
+            where.append("(event LIKE ? OR message LIKE ?)")
+            pattern = f"%{search}%"
+            params.extend([pattern, pattern])
+        return (("WHERE " + " AND ".join(where)) if where else ""), params
+
+    def count_events(self, *, book_id: int | None = None, level: str | None = None,
+                     search: str | None = None) -> int:
+        clause, params = self._events_where(book_id=book_id, level=level, search=search)
         conn = self.connect()
         try:
-            if book_id is None:
-                rows = conn.execute(
-                    "SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM events WHERE book_id=? ORDER BY id DESC LIMIT ?",
-                    (book_id, limit),
-                ).fetchall()
+            return int(conn.execute(
+                f"SELECT COUNT(*) FROM events {clause}", params
+            ).fetchone()[0])
+        finally:
+            conn.close()
+
+    def events(self, *, limit: int = 50, book_id: int | None = None,
+               offset: int = 0, level: str | None = None,
+               search: str | None = None) -> list[dict[str, Any]]:
+        clause, params = self._events_where(book_id=book_id, level=level, search=search)
+        conn = self.connect()
+        try:
+            rows = conn.execute(
+                f"SELECT * FROM events {clause} ORDER BY id DESC LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
             return [dict(r) for r in rows]
         finally:
             conn.close()

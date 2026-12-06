@@ -1,57 +1,93 @@
 {% extends "base.html" %}
+{% from "_macros.html" import badge, pager, empty %}
 {% block title %}Overview — PanelForge{% endblock %}
 {% block content %}
-<h1>Overview</h1>
-<div class="cards">
-  <div class="card"><div class="num">{{ counts.books }}</div><div>Books</div></div>
-  <div class="card"><div class="num">{{ counts.converted }}</div><div>Converted</div></div>
-  <div class="card"><div class="num">{{ counts.discovered }}</div><div>Discovered</div></div>
-  <div class="card"><div class="num">{{ counts.queued }}</div><div>Queued</div></div>
-  <div class="card"><div class="num">{{ counts.active }}</div><div>Active</div></div>
-  <div class="card"><div class="num">{{ counts.failed }}</div><div>Failed</div></div>
-  <div class="card"><div class="num">{{ counts.review }}</div><div>Needs review</div></div>
-  <div class="card"><div class="num">{{ counts.missing }}</div><div>Source missing</div></div>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Operations</p>
+    <h1>Overview</h1>
+    <p class="muted">What is ready, what needs attention and what has been delivered.</p>
+  </div>
+  <div class="actions">
+    <a class="button" href="/library">Browse Library</a>
+    <a class="button secondary" href="/review">Review exceptions</a>
+  </div>
 </div>
-<div class="panel">
-  <h2>Active / queued jobs</h2>
-  <table><thead><tr><th>Job</th><th>Book</th><th>State</th><th>Stage</th><th>Progress</th><th>Started</th></tr></thead><tbody>
-  {% for j in active_jobs %}
-  <tr><td>{{ j.id }}</td><td><a href="/books/{{ j.book_id }}">{{ j.title or j.relative_path }}</a></td><td><span class="state state-{{ j.state }}">{{ j.state }}</span></td><td>{{ j.stage or '' }}</td><td>{{ (j.progress * 100)|round(0) }}%</td><td class="nowrap">{{ (j.started_at or j.created_at)|fmt_ts }}</td></tr>
-  {% else %}<tr><td colspan="6" class="muted">Nothing queued or active.</td></tr>{% endfor %}
-  </tbody></table>
+
+<div class="pipeline" role="list">
+  <div class="pipeline-step" role="listitem"><span class="stat-label">Discoveries</span><strong>{{ counts.books }}</strong><span class="muted small">archives</span></div>
+  <div class="pipeline-step" role="listitem"><span class="stat-label">Publications</span><strong>{{ publication_counts.total }}</strong><span class="muted small">{{ publication_counts.ready }} ready</span></div>
+  <div class="pipeline-step" role="listitem"><span class="stat-label">In conversion</span><strong>{{ counts.queued + counts.active }}</strong><span class="muted small">{{ counts.active }} active</span></div>
+  <div class="pipeline-step" role="listitem"><span class="stat-label">Review blocked</span><strong>{{ publication_counts.review }}</strong><span class="muted small">{{ counts.review }} books flagged</span></div>
+  <div class="pipeline-step" role="listitem"><span class="stat-label">Published</span><strong>{{ publication_counts.published }}</strong><span class="muted small">validated outputs</span></div>
+  <div class="pipeline-step" role="listitem"><span class="stat-label">CWA delivered</span><strong>{{ cwa_counts.confirmed }}</strong><span class="muted small">{{ 'enabled' if cwa_status.enabled else 'disabled' }}</span></div>
 </div>
+
 <div class="row">
+  <div class="panel">
+    <h2>Next actions</h2>
+    <div class="action-list">
+      {% if publication_counts.ready %}
+      <a href="/library?state=ready"><span>Ready to queue</span><strong>{{ publication_counts.ready }}</strong></a>
+      {% endif %}
+      {% if publication_counts.review %}
+      <a href="/review"><span>Review blocking pages</span><strong>{{ publication_counts.review }}</strong></a>
+      {% endif %}
+      {% if publication_counts.exceptions %}
+      <a href="/library?state=exceptions"><span>Resolve coverage exceptions</span><strong>{{ publication_counts.exceptions }}</strong></a>
+      {% endif %}
+      {% if cwa_counts.pending or cwa_counts.submitted or cwa_counts.uncertain %}
+      <a href="/activity?tab=deliveries"><span>CWA handoffs needing attention</span><strong>{{ cwa_counts.pending + cwa_counts.submitted + cwa_counts.uncertain }}</strong></a>
+      {% endif %}
+      {% if not counts.books %}<a href="/queue"><span>Run the first scan</span><strong>Start</strong></a>{% endif %}
+    </div>
+    {% if writable %}
+    <div class="actions">
+      <form method="post" action="/ui/scan"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">Scan now</button></form>
+      <form method="post" action="/ui/queue/pause">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="paused" value="{{ '0' if worker_paused else '1' }}">
+        <button class="secondary" type="submit">{{ 'Resume worker' if worker_paused else 'Pause worker' }}</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
   <div class="panel">
     <h2>Automation</h2>
     <p>Status: <strong>{{ 'enabled' if settings.automation_enabled else 'discovery only' }}</strong></p>
     <p>Worker: <strong>{{ 'paused' if worker_paused else 'running' }}</strong></p>
-    <div class="actions">
-      {% if writable %}
-      <form method="post" action="/ui/scan">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button>Scan now</button></form>
-      <form method="post" action="/ui/queue/pause">
-  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <input type="hidden" name="paused" value="{{ '0' if worker_paused else '1' }}">
-        <button>{{ 'Resume' if worker_paused else 'Pause' }} queue</button>
-      </form>
-      {% endif %}
-      <a class="button" href="/library">Browse library</a>
-      <a class="button" href="/review">Review pages</a>
-    </div>
-    {% if not writable %}<p class="muted">Write actions are disabled until you log in or complete administrator setup.</p>{% endif %}
+    <p class="small muted">Automation only queues publications that are also ready under the planner. Suppressed chapters and incomplete volumes are never queued.</p>
   </div>
-  <div class="panel">
-    <h2>Recent activity</h2>
-    <table>
-      <thead><tr><th>When</th><th>Event</th><th>Message</th></tr></thead>
-      <tbody>
-      {% for e in events %}
-        <tr><td class="nowrap">{{ e.created_at|fmt_ts }}</td><td><span class="state">{{ e.event }}</span></td><td>{{ e.message or '' }}</td></tr>
-      {% else %}
-        <tr><td colspan="3" class="muted">No activity yet.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
+</div>
+
+<div class="panel">
+  <h2>Active and queued work</h2>
+  <div class="table-wrap">
+  <table>
+    <caption class="sr-only">Active and queued jobs</caption>
+    <thead><tr><th scope="col">Job</th><th scope="col">Book</th><th scope="col">State</th><th scope="col">Stage</th><th scope="col">Progress</th><th scope="col">Started</th></tr></thead>
+    <tbody>
+    {% for job in active_jobs %}
+    <tr><td>{{ job.id }}</td><td><a href="/books/{{ job.book_id }}">{{ job.title or job.relative_path }}</a></td><td><span class="state state-{{ job.state }}">{{ job.state|replace('_',' ') }}</span></td><td>{{ job.stage or '' }}</td><td>{{ (job.progress * 100)|round(0) }}%</td><td class="nowrap">{{ (job.started_at or job.created_at)|fmt_ts }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Nothing queued or active.</td></tr>{% endfor %}
+    </tbody>
+  </table>
   </div>
+</div>
+
+<div class="panel">
+  <h2>Recent activity</h2>
+  <div class="table-wrap">
+  <table>
+    <caption class="sr-only">Recent activity</caption>
+    <thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Message</th></tr></thead>
+    <tbody>
+    {% for event in events %}
+    <tr><td class="nowrap">{{ event.created_at|fmt_ts }}</td><td>{{ badge('bad' if event.level == 'error' else 'warn' if event.level == 'warning' else 'muted', event.event) }}</td><td class="small">{{ event.message or '' }}</td></tr>
+    {% else %}<tr><td colspan="3" class="muted">No activity yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <a class="small" href="/activity">Open full activity</a>
 </div>
 {% endblock %}

@@ -16,6 +16,7 @@ from ..metadata.config import MetadataConfig
 from ..metadata.enrich import resolve_metadata
 from ..metadata.filenames import parse_filename
 from .db import Database
+from .publications import queue_automatic
 from .settings import LibraryConfig, ServiceSettings
 
 log = logging.getLogger("panelforge.scanner")
@@ -88,31 +89,12 @@ def _excluded(path: Path, roots: list[Path]) -> bool:
     return False
 
 
-def _should_enqueue(settings: ServiceSettings, db: Database, library: LibraryConfig,
-                    book: dict[str, Any], *, created: bool, changed: bool) -> bool:
-    if not settings.automation_enabled:
-        return False
-    if db.is_source_suppressed(int(book["id"])):
-        return False
-    policy = library.automation
-    if policy == "manual":
-        return False
-    state = book.get("job_state")
-    if state in {"queued", "detecting", "exporting", "validating", "publishing",
-                 "source_missing", "failed", "cancelled"}:
-        return False
-    if policy == "auto":
-        return state in {"discovered", "outdated"} or changed
-    if policy == "new":
-        since = int(library.automation_since_ns or 0)
-        return created and int(book.get("first_seen_ns") or 0) >= since
-    return False
-
-
 def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) -> ScanSummary:
     """Discover new/changed/moved/missing archives and optionally queue work."""
     with _scan_lock:
         summary = ScanSummary(started_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        new_ids: set[int] = set()
+        changed_ids: set[int] = set()
         settings.validate()
         db.sync_libraries(settings.libraries)
         excluded = [settings.output_dir, settings.metadata_dir, settings.work_dir,
@@ -158,19 +140,6 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                                     scanned_by_sha[existing["source_sha256"]] = (
                                         existing["id"], rel, False
                                     )
-                                if enqueue and _should_enqueue(
-                                    settings, db, library, existing, created=False, changed=False
-                                ):
-                                    try:
-                                        _job, newly = db.enqueue(
-                                            existing["id"],
-                                            max_attempts=settings.max_attempts,
-                                            profile=settings.profile,
-                                        )
-                                        if newly:
-                                            summary.queued += 1
-                                    except InputError as exc:
-                                        summary.errors.append(f"{rel}: {exc}")
                                 continue
                             archive = open_archive(path)
                             meta = identify(archive, library, rel)
@@ -212,25 +181,14 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                             scanned_by_sha[archive.sha256] = (book_id, rel, created)
                             if created:
                                 summary.new_books += 1
+                                new_ids.add(book_id)
                                 db.log_event("info", "discovered",
                                              f"new archive {rel}", book_id=book_id)
                             elif changed:
                                 summary.changed_books += 1
+                                changed_ids.add(book_id)
                                 db.log_event("warning", "changed",
                                              f"source changed: {rel}", book_id=book_id)
-                            book = db.get_book(book_id) or {}
-                            if enqueue and _should_enqueue(
-                                settings, db, library, book, created=created, changed=changed
-                            ):
-                                try:
-                                    _job, newly = db.enqueue(
-                                        book_id, max_attempts=settings.max_attempts,
-                                        profile=settings.profile,
-                                    )
-                                    if newly:
-                                        summary.queued += 1
-                                except InputError as exc:
-                                    summary.errors.append(f"{rel}: {exc}")
                         except (InputError, OSError) as exc:
                             summary.errors.append(f"{path}: {exc}")
                             log.warning("scan error %s: %s", path, exc)
@@ -250,6 +208,8 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                     new_id, new_rel, created_new = moved
                     if created_new and db.merge_moved(book["id"], new_id, new_rel):
                         summary.moved_books += 1
+                        changed_ids.add(book["id"])
+                        changed_ids.add(new_id)
                         seen_ids.add(book["id"])
                         seen_ids.add(new_id)
                         continue
@@ -259,6 +219,14 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                              f"source archive missing: {book['relative_path']}",
                              book_id=book["id"])
 
+        if enqueue and settings.automation_enabled:
+            try:
+                summary.queued = queue_automatic(
+                    settings, db, new_ids=new_ids, changed_ids=changed_ids
+                )
+            except Exception as exc:
+                summary.errors.append(f"automation planning failed: {exc}")
+                log.exception("publication automation failed")
         db.set_state("last_scan", summary.started_at)
         db.set_state("last_scan_summary", __import__("json").dumps(summary.to_dict()))
         return summary

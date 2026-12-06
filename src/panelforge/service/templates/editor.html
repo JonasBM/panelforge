@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Panel editor — {{ book.title or book.relative_path }}{% endblock %}
 {% block content %}
-<p><a href="/books/{{ book.id }}">← Book</a> · <a href="/review">Review</a></p>
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ return_to }}">Back</a><span aria-hidden="true">/</span>
+  <a href="/books/{{ book.id }}">{{ book.title or book.relative_path }}</a><span aria-hidden="true">/</span><span>Visual editor</span>
+</nav>
 <div id="editor"
      data-book-id="{{ book.id }}"
      data-writable="{{ '1' if writable else '0' }}"
@@ -11,44 +14,45 @@
   <div class="editor-head">
     <div>
       <h1>{{ book.title or book.relative_path }}</h1>
-      <div class="muted" id="editor-status">Loading page…</div>
+      <div class="muted" id="editor-status" role="status" aria-live="polite">Loading page…</div>
     </div>
     <div class="editor-nav">
-      <button type="button" id="prev-flagged" class="small">◀ review</button>
+      <a class="button small secondary" href="{{ return_to }}">Back to publication</a>
+      <button type="button" id="prev-flagged" class="small secondary">◀ review</button>
       <span id="page-indicator">page –</span>
-      <button type="button" id="next-flagged" class="small">review ▶</button>
+      <button type="button" id="next-flagged" class="small secondary">review ▶</button>
     </div>
   </div>
 
-  <div class="editor-toolbar">
-    <label>Page <input id="page-number" type="number" min="1" value="1" style="width:72px"></label>
+  <div class="editor-toolbar" role="toolbar" aria-label="Panel editing tools">
+    <label>Page <input id="page-number" type="number" min="1" value="1"></label>
     <label>Candidate <select id="candidate-select"><option>loading…</option></select></label>
-    <button type="button" id="build-candidates" class="small">Build candidates</button>
-    <span class="sep"></span>
+    <button type="button" id="build-candidates" class="small secondary">Build candidates</button>
+    <span class="sep" aria-hidden="true"></span>
     <button type="button" id="mode-select" class="small active">Select</button>
     <button type="button" id="mode-add" class="small">Add panel</button>
     <button type="button" id="mode-viewport" class="small">Edit zoom</button>
-    <span class="sep"></span>
+    <span class="sep" aria-hidden="true"></span>
     <button type="button" id="split-h" class="small">Split H</button>
     <button type="button" id="split-v" class="small">Split V</button>
     <button type="button" id="merge" class="small">Merge</button>
-    <button type="button" id="delete" class="small danger">Delete</button>
+    <button type="button" id="delete" class="small danger" data-confirm="Delete the selected panel(s)?">Delete</button>
     <button type="button" id="up" class="small">Order ↑</button>
     <button type="button" id="down" class="small">Order ↓</button>
-    <span class="sep"></span>
+    <span class="sep" aria-hidden="true"></span>
     <button type="button" id="undo" class="small">Undo</button>
     <button type="button" id="redo" class="small">Redo</button>
     <button type="button" id="full-page" class="small">Full-page illustration</button>
-    <span class="sep"></span>
+    <span class="sep" aria-hidden="true"></span>
     <button type="button" id="preview" class="small">Preview Guided View</button>
   </div>
 
   <div class="editor-grid">
     <div class="editor-canvas-wrap">
-      <canvas id="page-canvas"></canvas>
+      <canvas id="page-canvas" aria-label="Comic page panel editor"></canvas>
       <div id="draw-hint" class="muted small">Drag on the page to draw a panel.</div>
     </div>
-    <aside class="editor-side">
+    <aside class="editor-side" aria-label="Panel list and actions">
       <h2>Panels <span id="panel-count" class="badge"></span></h2>
       <p class="small muted">Red: activation rectangle. Blue dashed: effective zoom viewport. Shift-click to multi-select.</p>
       <ol id="panel-list" class="panel-list"></ol>
@@ -56,26 +60,26 @@
         <button type="button" id="save">Save corrections</button>
         <button type="button" id="save-export">Save &amp; re-export</button>
         <button type="button" id="approve-page">Approve page</button>
-        <button type="button" id="approve-book">Approve whole book</button>
-        <button type="button" id="reset-page">Reset to automatic</button>
+        <button type="button" id="approve-book" data-confirm="Approve every page in this publication? Only do this after inspecting the flagged pages.">Approve whole book</button>
+        <button type="button" id="reset-page" class="danger" data-confirm="Reset this page to automatic detection? Manual corrections on this page will be removed.">Reset to automatic</button>
       </div>
-      <div id="save-status" class="small muted"></div>
+      <div id="save-status" class="small muted" role="status" aria-live="polite"></div>
     </aside>
   </div>
 </div>
 
-<div id="preview-modal" class="modal hidden">
+<div id="preview-modal" class="modal hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="preview-title" aria-describedby="preview-label">
   <div class="modal-card">
     <div class="modal-head">
-      <strong>Guided View preview</strong>
+      <strong id="preview-title">Guided View preview</strong>
       <span class="badge warn">simulated geometry, not Kindle rendering</span>
-      <button type="button" id="preview-close" class="small">Close</button>
+      <button type="button" id="preview-close" class="small secondary">Close</button>
     </div>
     <canvas id="preview-canvas"></canvas>
     <div class="actions">
-      <button type="button" id="preview-prev" class="small">◀ previous</button>
+      <button type="button" id="preview-prev" class="small secondary">◀ previous</button>
       <span id="preview-label"></span>
-      <button type="button" id="preview-next" class="small">next ▶</button>
+      <button type="button" id="preview-next" class="small secondary">next ▶</button>
     </div>
   </div>
 </div>

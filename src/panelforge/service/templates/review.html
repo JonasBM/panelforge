@@ -1,20 +1,59 @@
 {% extends "base.html" %}
+{% from "_macros.html" import badge, pager, empty %}
 {% block title %}Review — PanelForge{% endblock %}
 {% block content %}
-<h1>Review</h1>
-<p>Books with detection warnings or manual review flags.</p>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Exceptions inbox</p>
+    <h1>Review</h1>
+    <p class="muted">Blocking pages hold publication. Advisory flags are recorded but do not block a converted publication.</p>
+  </div>
+  <div class="actions"><a class="button secondary" href="/library?state=exceptions">Coverage exceptions</a></div>
+</div>
+
+<nav class="tabs" aria-label="Review severity">
+  <a href="/review?severity=blocking" class="{{ 'active' if severity == 'blocking' else '' }}">Blocking <span class="tab-count">{{ blocking_total }}</span></a>
+  <a href="/review?severity=advisory" class="{{ 'active' if severity == 'advisory' else '' }}">Advisory <span class="tab-count">{{ advisory_total }}</span></a>
+</nav>
+
+<form class="filter-bar" method="get" action="/review" role="search">
+  <input type="hidden" name="severity" value="{{ severity }}">
+  <label class="grow">Search <input type="search" name="q" value="{{ q }}" placeholder="Title, series or path"></label>
+  <label>Series <input name="series" value="{{ series }}" placeholder="Exact series name"></label>
+  <input type="hidden" name="per_page" value="{{ per_page }}">
+  <button type="submit">Filter</button>
+  <a class="button secondary" href="/review?severity={{ severity }}">Clear</a>
+</form>
+
+{% if books %}
+<div class="table-wrap">
 <table>
-<thead><tr><th>Book</th><th>Chapter</th><th>State</th><th>Reasons</th><th>Previews</th><th></th></tr></thead>
-<tbody>
-{% for b in books %}
-<tr>
-  <td><a href="/books/{{ b.id }}">{{ b.series or b.title or b.relative_path }}</a><div class="muted small">{{ b.relative_path }}</div></td>
-  <td>{{ b.chapter or '' }}</td>
-  <td><span class="state state-{{ b.job_state }}">{{ b.job_state }}</span></td>
-  <td class="small">{{ b.review_reasons|join(', ') }}</td>
-  <td>{{ b.preview_count }}</td>
-  <td><a class="button small" href="/books/{{ b.id }}/edit">Edit panels</a> <a class="button small" href="/books/{{ b.id }}/gallery">Gallery</a> <a class="button small" href="/books/{{ b.id }}">Open</a></td>
-</tr>
-{% else %}<tr><td colspan="6" class="muted">Nothing needs review.</td></tr>{% endfor %}
-</tbody></table>
+  <caption class="sr-only">Publications needing review</caption>
+  <thead><tr><th scope="col">Publication</th><th scope="col">Series / chapter</th><th scope="col">State</th><th scope="col">Reasons</th><th scope="col">Pages</th><th scope="col">Actions</th></tr></thead>
+  <tbody>
+  {% for book in books %}
+  <tr>
+    <td>
+      {% if book.publication %}<a class="strong-link" href="/library/publications/{{ book.publication.logical_id }}">{{ book.publication.title }}</a>
+      {% else %}<a class="strong-link" href="/library/sources/{{ book.id }}">{{ book.title or book.relative_path }}</a>{% endif %}
+      <div class="muted small">{{ book.relative_path }}</div>
+    </td>
+    <td>{{ book.series or '—' }}<div class="muted small">{{ book.chapter or '' }}</div></td>
+    <td><span class="state state-{{ book.job_state }}">{{ book.job_state|replace('_',' ') }}</span></td>
+    <td class="small">{{ book.review_reasons|join(', ') or '—' }}</td>
+    <td>{{ book.page_count or '—' }}</td>
+    <td class="actions-cell">
+      {% if book.metadata_relpath %}<a class="button small" href="/books/{{ book.id }}/gallery?severity={{ severity }}">Review pages</a>{% endif %}
+      {% if book.metadata_relpath %}<a class="button small secondary" href="/books/{{ book.id }}/edit">Edit panels</a>{% endif %}
+      <a class="button small secondary" href="/books/{{ book.id }}">Open</a>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ pager(prev_url, next_url, page, pages, total, 'books') }}
+{% else %}
+{{ empty('Nothing in this review view', 'No publications currently carry this review severity.', '/library', 'Browse Library') }}
+{% endif %}
 {% endblock %}

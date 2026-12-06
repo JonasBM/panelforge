@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, pager, empty %}
+{% block title %}{{ publication.title }} — PanelForge{% endblock %}
+{% block content %}
+{% set statuses = publication.statuses %}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <a href="{{ return_to }}">Back</a><span aria-hidden="true">/</span>
+  <a href="/library/series/{{ publication.sources[0].library_id|default('')|urlencode }}/{{ publication.series|urlencode }}">{{ publication.series }}</a>
+  <span aria-hidden="true">/</span><span>{{ publication.display_label }}</span>
+</nav>
+
+<div class="pub-header">
+  <div class="pub-cover">
+    {% if publication.cover_url and artifacts.cover %}
+      <img src="{{ publication.cover_url }}" alt="Cover of {{ publication.title }}">
+    {% else %}
+      <div class="cover-placeholder" aria-hidden="true">{{ publication.series[:1]|upper }}</div>
+    {% endif %}
+  </div>
+  <div class="pub-title">
+    <p class="eyebrow">{{ publication.series }}{% if publication.volume %} · Volume {{ publication.volume }}{% endif %}{% if publication.chapter %} · Chapter {{ publication.chapter }}{% endif %}</p>
+    <h1>{{ publication.title }}</h1>
+    <p class="muted">
+      {{ publication.authors|join(', ') or 'Author not resolved' }}
+      {% if publication.language %} · {{ publication.language }}{% endif %}
+      {% if publication.edition %} · {{ publication.edition }}{% endif %}
+      · {{ publication.source_type }}
+    </p>
+    <div class="badge-row">
+      {{ badge(statuses.coverage.tone, 'Coverage: ' ~ statuses.coverage.label) }}
+      {{ badge(statuses.conversion.tone, 'Conversion: ' ~ statuses.conversion.label) }}
+      {{ badge(statuses.review.tone, 'Review: ' ~ statuses.review.label) }}
+      {{ badge(statuses.delivery.tone, 'CWA: ' ~ statuses.delivery.label) }}
+      {% if publication.revision_changed %}{{ badge('warn', 'Revision changed') }}{% endif %}
+    </div>
+  </div>
+  <div class="pub-actions">
+    {% if statuses.review.status == 'blocking' and publication.book_id %}
+      <a class="button" href="/books/{{ publication.book_id }}/gallery?severity=review&return_to={{ current_url|urlencode }}">Review pages</a>
+    {% elif publication.output_url %}
+      <a class="button" href="{{ publication.output_url }}">Download KFX</a>
+    {% elif publication.can_queue and writable %}
+      <form method="post" action="/ui/publications/{{ publication.logical_id }}/queue">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="convert">
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <button type="submit">Convert</button>
+      </form>
+    {% endif %}
+    {% if publication.output_url and statuses.review.status == 'blocking' %}
+      <a class="button secondary" href="{{ publication.output_url }}">Download KFX</a>
+    {% endif %}
+    {% if publication.can_reexport and writable %}
+      <form method="post" action="/ui/publications/{{ publication.logical_id }}/queue">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="reexport">
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <button class="secondary" type="submit">Re-export</button>
+      </form>
+    {% endif %}
+    {% if publication.book and publication.book.metadata_relpath %}
+      <a class="button secondary" href="/books/{{ publication.book_id }}/edit?return_to={{ current_url|urlencode }}">Open editor</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if publication.revision_changed %}
+<div class="callout warn" role="status">The source revision differs from the published revision. The existing output and CWA record were preserved; re-export only after inspecting the changed sources.</div>
+{% endif %}
+{% if not publication.ready and publication.reasons %}
+<div class="callout warn" role="status">Not queueable: {{ publication.reasons|join('; ') }}</div>
+{% endif %}
+
+<nav class="tabs" aria-label="Publication sections">
+  {% for key, label in [('summary','Summary'),('pages','Pages & review'),('sources','Sources'),('metadata','Metadata'),('activity','Activity')] %}
+  <a href="/library/publications/{{ publication.logical_id }}?tab={{ key }}&return_to={{ return_to|urlencode }}" class="{{ 'active' if tab == key else '' }}">{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if tab == 'summary' %}
+<div class="stat-grid">
+  <div class="stat"><span class="stat-label">Pages</span><strong>{{ publication.page_count }}</strong></div>
+  <div class="stat"><span class="stat-label">Sources</span><strong>{{ publication.source_count }}</strong></div>
+  <div class="stat"><span class="stat-label">Panels</span><strong>{{ panel_count or '—' }}</strong></div>
+  <div class="stat"><span class="stat-label">Output</span><strong class="small">{{ 'KFX' if publication.output_url else 'Not published' }}</strong></div>
+</div>
+
+<div class="row">
+  <div class="panel">
+    <h2>Publication identity</h2>
+    <table class="kv">
+      <tr><th>Title</th><td>{{ publication.title }}</td></tr>
+      <tr><th>Series</th><td>{{ publication.series }}</td></tr>
+      <tr><th>Volume / chapter</th><td>{{ publication.volume or '—' }} / {{ publication.chapter or '—' }}</td></tr>
+      <tr><th>Edition / language</th><td>{{ publication.edition or '—' }} / {{ publication.language or '—' }}</td></tr>
+      <tr><th>Direction</th><td>{{ publication.direction }}</td></tr>
+      <tr><th>Logical ID</th><td class="mono small">{{ publication.logical_id }}</td></tr>
+      <tr><th>Source membership</th><td>{{ publication.source_type }} · {{ publication.source_count }} ordered archive{{ '' if publication.source_count == 1 else 's' }}</td></tr>
+      {% if publication.source_changed %}<tr><th>Revision</th><td><span class="warn-text">Source membership changed after the last commit</span></td></tr>{% endif %}
+    </table>
+  </div>
+  <div class="panel">
+    <h2>Delivery</h2>
+    <table class="kv">
+      <tr><th>CWA status</th><td>{{ badge(statuses.delivery.tone, statuses.delivery.label) }}</td></tr>
+      {% if publication.cwa %}
+      <tr><th>Library record</th><td>{{ publication.cwa.cwa_book_id or '—' }}</td></tr>
+      <tr><th>Attempts</th><td>{{ publication.cwa.attempts }}</td></tr>
+      <tr><th>Last error</th><td class="small">{{ publication.cwa.last_error or '—' }}</td></tr>
+      {% else %}
+      <tr><th>Library record</th><td class="muted">Not handed off</td></tr>
+      {% endif %}
+    </table>
+    <p class="small muted">CWA delivery details and reconciliation live under Activity → Deliveries.</p>
+    <a class="button small secondary" href="/activity?tab=deliveries">Open deliveries</a>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Page review</h2>
+  {% if publication.book and publication.book.metadata_relpath %}
+  <div class="summary-strip">
+    <span>{{ statuses.review.label }}</span>
+    {% if review_counts.blocking %}<span>{{ review_counts.blocking }} blocking page{{ '' if review_counts.blocking == 1 else 's' }}</span>{% endif %}
+    {% if review_counts.advisory %}<span>{{ review_counts.advisory }} advisory page{{ '' if review_counts.advisory == 1 else 's' }}</span>{% endif %}
+    {% if publication.book.review_reasons %}<span class="small muted">{{ publication.book.review_reasons|join(', ') }}</span>{% endif %}
+    <a href="/library/publications/{{ publication.logical_id }}?tab=pages">Open pages and review</a>
+  </div>
+  {% else %}
+  <p class="muted">No panel detection is available yet. Queue the publication to generate pages and review data.</p>
+  {% endif %}
+</div>
+
+{% elif tab == 'pages' %}
+<div class="page-head compact">
+  <div><h2>Pages and review</h2><p class="muted">{{ page_total }} page{{ '' if page_total == 1 else 's' }} match. The existing gallery and visual editor remain the correction tools.</p></div>
+  <div class="actions">
+    {% if publication.book %}<a class="button secondary" href="/books/{{ publication.book_id }}/gallery?severity={{ severity }}&return_to={{ current_url|urlencode }}">Open gallery</a>{% endif %}
+  </div>
+</div>
+<form class="filter-bar" method="get" action="/library/publications/{{ publication.logical_id }}">
+  <input type="hidden" name="tab" value="pages">
+  <label>Severity
+    <select name="severity">
+      <option value="all" {{ 'selected' if severity == 'all' else '' }}>All severities</option>
+      <option value="review" {{ 'selected' if severity == 'review' else '' }}>Review required</option>
+      <option value="advisory" {{ 'selected' if severity == 'advisory' else '' }}>Advisory</option>
+      <option value="none" {{ 'selected' if severity == 'none' else '' }}>No flags</option>
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" name="flagged" value="1" {{ 'checked' if flagged else '' }}> Flagged pages only</label>
+  <button type="submit">Filter</button>
+  <a class="button secondary" href="/library/publications/{{ publication.logical_id }}?tab=pages">Clear</a>
+</form>
+{% if page_rows %}
+<div class="table-wrap">
+<table>
+  <caption class="sr-only">Publication pages</caption>
+  <thead><tr><th scope="col">Page</th><th scope="col">Panels</th><th scope="col">Severity</th><th scope="col">Review reasons</th><th scope="col">Actions</th></tr></thead>
+  <tbody>
+  {% for row in page_rows %}
+  <tr>
+    <td>{{ row.number }}</td>
+    <td>{{ row.panels }}</td>
+    <td>{{ badge('warn' if row.severity == 'review' else 'info' if row.severity == 'advisory' else 'muted', row.severity) }}</td>
+    <td class="small">{{ row.reasons|join(', ') or '—' }}</td>
+    <td class="actions-cell">
+      <a class="button small secondary" href="/api/books/{{ publication.book_id }}/previews/{{ row.number }}">Preview</a>
+      <a class="button small secondary" href="/books/{{ publication.book_id }}/edit?page={{ row.number }}&return_to={{ current_url|urlencode }}">Edit</a>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ pager(page_prev_url, page_next_url, page, pages, page_total, 'pages') }}
+{% else %}
+{{ empty('No page diagnostics', 'Queue detection or clear the page filters.', publication.book_id and ('/books/' ~ publication.book_id ~ '/gallery') or '', 'Open gallery') }}
+{% endif %}
+
+{% elif tab == 'sources' %}
+<p class="muted">Ordered source membership. Physical volumes and virtual volumes are shown through the same publication; suppressed and alternate sources remain inspectable.</p>
+{% if publication.sources %}
+<div class="table-wrap">
+<table>
+  <caption class="sr-only">Publication source membership</caption>
+  <thead><tr><th scope="col">Order</th><th scope="col">Source</th><th scope="col">Pages</th><th scope="col">Role</th><th scope="col">Reason</th><th scope="col">Inspect</th></tr></thead>
+  <tbody>
+  {% for source in publication.sources %}
+  <tr>
+    <td>{{ source.ordinal }}</td>
+    <td class="mono small">{{ source.relative_path }}</td>
+    <td>
+      {% if source.page_start is not none and source.page_end is not none and source.page_end %}
+      {{ source.page_start }}-{{ source.page_end }}
+      {% else %}{{ source.page_count or '' }}{% endif %}
+    </td>
+    <td>{{ badge('warn' if source.suppressed_reason else 'muted', 'suppressed' if source.suppressed_reason else 'member') }}</td>
+    <td class="small">{{ source.suppressed_reason or '—' }}</td>
+    <td><a class="button small secondary" href="/library/sources/{{ source.book_id }}?return_to={{ current_url|urlencode }}">Inspect</a></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+{{ empty('No source membership', 'The planner has no ordered source archives for this publication.') }}
+{% endif %}
+
+{% elif tab == 'metadata' %}
+<div class="row">
+  <div class="panel">
+    <h2>Resolved metadata</h2>
+    {% if metadata_fields %}
+    <table class="kv">
+      {% for key in ['title','display_title','series','volume','chapter','authors','language','edition','publisher','year','description','genres'] %}
+      {% set field = metadata_fields.get(key) %}
+      {% if field %}
+      <tr><th>{{ key|replace('_',' ')|capitalize }}</th><td>{{ field.value|join(', ') if field.value is sequence and field.value is not string else (field.value or '—') }}</td></tr>
+      {% endif %}
+      {% endfor %}
+    </table>
+    {% else %}
+    <p class="muted">No resolved metadata recorded yet.</p>
+    {% endif %}
+  </div>
+  <div class="panel">
+    <h2>Export artifacts</h2>
+    <ul class="plain-list">
+      <li>Metadata JSON {{ badge('ok','present') if artifacts.metadata_json else badge('muted','absent') }}</li>
+      <li>ComicInfo.xml {{ badge('ok','present') if artifacts.comicinfo else badge('muted','absent') }}</li>
+      <li>OPF sidecar {{ badge('ok','present') if artifacts.opf else badge('muted','absent') }}</li>
+      <li>Cover sidecar {{ badge('ok','present') if artifacts.cover else badge('muted','absent') }}</li>
+      <li>KFX output {{ badge('ok','present') if publication.output_url else badge('muted','absent') }}</li>
+    </ul>
+    {% if publication.output_url %}<a class="button small secondary" href="{{ publication.output_url }}">Download KFX</a>{% endif %}
+  </div>
+</div>
+<div class="panel">
+  <h2>Advanced</h2>
+  <details>
+    <summary>Technical details and actions</summary>
+    <table class="kv">
+      <tr><th>Output path</th><td class="mono small">{{ publication.book.output_relpath if publication.book else '—' }}</td></tr>
+      <tr><th>Output SHA-256</th><td class="mono small">{{ publication.book.output_sha256 if publication.book else '—' }}</td></tr>
+      <tr><th>Detector</th><td class="mono small">{{ publication.book.detector_version if publication.book else '—' }}</td></tr>
+      <tr><th>Exporter</th><td class="mono small">{{ publication.book.exporter_version if publication.book else '—' }}{% if exporter_outdated %} {{ badge('warn','re-export required') }}{% endif %}</td></tr>
+      <tr><th>Guided View framing</th><td>{{ framing_status.policy or 'not recorded' }}{% if framing_status.outdated %} {{ badge('warn','current setting is ' ~ framing_status.current_policy) }}{% endif %}</td></tr>
+      <tr><th>Review policy</th><td>{{ effective_review_policy }}{% if book_review_policy %} (book override){% endif %}</td></tr>
+    </table>
+    <div class="actions">
+      {% if publication.book_id and publication.can_redetect and writable %}
+      <form method="post" action="/ui/publications/{{ publication.logical_id }}/queue" data-confirm="Force a full redetection of this publication? Cached detection will be replaced, but manual overrides remain.">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="action" value="redetect">
+        <input type="hidden" name="return_to" value="/library/publications/{{ publication.logical_id }}?tab=metadata">
+        <button class="small danger" type="submit">Force redetection</button>
+      </form>
+      {% endif %}
+      {% if publication.book_id and publication.book and publication.book.metadata_relpath %}
+      <a class="button small secondary" href="/api/books/{{ publication.book_id }}/panels">Panel JSON</a>
+      <a class="button small secondary" href="/api/books/{{ publication.book_id }}/audit">Audit archive</a>
+      {% endif %}
+    </div>
+  </details>
+</div>
+
+{% else %}
+<div class="page-head compact">
+  <div><h2>Activity</h2><p class="muted">{{ activity_total }} event{{ '' if activity_total == 1 else 's' }} for this publication.</p></div>
+</div>
+<form class="filter-bar" method="get" action="/library/publications/{{ publication.logical_id }}">
+  <input type="hidden" name="tab" value="activity">
+  <label>Level
+    <select name="event_level">
+      <option value="">Any level</option>
+      {% for value, label in [('info','Info'),('warning','Warning'),('error','Error')] %}
+      <option value="{{ value }}" {{ 'selected' if event_level == value else '' }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <button type="submit">Filter</button>
+</form>
+{% if activity %}
+<div class="table-wrap">
+<table>
+  <caption class="sr-only">Publication activity</caption>
+  <thead><tr><th scope="col">When</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Message</th></tr></thead>
+  <tbody>
+  {% for event in activity %}
+  <tr><td class="nowrap">{{ event.created_at|fmt_ts }}</td><td>{{ badge('bad' if event.level == 'error' else 'warn' if event.level == 'warning' else 'muted', event.level) }}</td><td>{{ event.event }}</td><td class="small">{{ event.message or '' }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{{ pager(activity_prev_url, activity_next_url, activity_page, activity_pages, activity_total, 'events') }}
+{% else %}
+{{ empty('No activity', 'This publication has no recorded events yet.') }}
+{% endif %}
+{% endif %}
+{% endblock %}

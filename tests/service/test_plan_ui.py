@@ -29,7 +29,7 @@ def _add_book(env, relative: str, series: str, *, volume: str = "",
     return book_id
 
 
-def test_plan_page_renders_for_empty_library(tmp_path: Path):
+def test_library_page_renders_for_empty_library(tmp_path: Path):
     root = tmp_path / "empty"
     for name in ("config", "books", "metadata", "work", "library"):
         (root / name).mkdir(parents=True)
@@ -46,50 +46,50 @@ def test_plan_page_renders_for_empty_library(tmp_path: Path):
     db.sync_libraries(settings.libraries)
     with TestClient(create_app(settings, start_services=False)) as client:
         login(client, settings)
-        response = client.get("/plan")
+        response = client.get("/library")
         assert response.status_code == 200
-        assert "Manga organization plan" in response.text
-        assert "Queue selected" in response.text or "Writes are disabled" in response.text
+        assert "Library" in response.text
+        assert "No series match this view" in response.text
+        plan = client.get("/plan", follow_redirects=False)
+        assert plan.status_code == 303
+        assert plan.headers["location"].startswith("/library")
 
 
-def test_plan_page_renders_physical_virtual_suppressed_and_ambiguous(env):
-    # Physical volume plus an overlapping chapter.
-    _add_book(env, "Supp/Supp - Vol. 01.cbz", "Supp",
-              volume="01", pages=20)
-    _add_book(env, "Supp/Supp - Ch. 001.cbz", "Supp",
-              volume="01", chapter="001", pages=8)
-    # Two chapters that assemble into a virtual volume.
-    _add_book(env, "Virtual/Virtual - Ch. 001.cbz", "Virtual",
+def test_library_series_shows_publications_sources_and_exceptions(env):
+    _add_book(env, "Supp/Supp - Vol. 01.cbz", "Supp", volume="01", pages=20)
+    _add_book(env, "Supp/Supp - Ch. 001.cbz", "Supp", volume="01", chapter="001", pages=8)
+    _add_book(env, "Virtual/Virtual - Vol. 01 - Ch. 001.cbz", "Virtual",
               volume="01", chapter="001", pages=7)
-    _add_book(env, "Virtual/Virtual - Ch. 002.cbz", "Virtual",
+    _add_book(env, "Virtual/Virtual - Vol. 01 - Ch. 002.cbz", "Virtual",
               volume="01", chapter="002", pages=9)
-    # A chapter with no volume mapping is ambiguous.
-    _add_book(env, "Ambig/Ambig - Ch. 001.cbz", "Ambig",
-              chapter="001", pages=6)
+    _add_book(env, "Ambig/Ambig - Ch. 001.cbz", "Ambig", chapter="001", pages=6)
 
     with TestClient(create_app(env.settings, start_services=False)) as client:
         login(client, env.settings)
-        response = client.get("/plan")
-        assert response.status_code == 200, response.text
-        html = response.text
-        assert "Manga organization plan" in html
-        assert "Supp" in html
-        assert "Virtual" in html
-        assert "Ambig" in html
-        assert "Suppressed overlaps" in html
-        assert "volume assignment unknown" in html
-        assert 'name="logical_id"' in html
-        assert "ambig" in html.casefold()
+        library = client.get("/library")
+        assert library.status_code == 200
+        assert "Supp" in library.text
+        assert "Virtual" in library.text
+        assert "Ambig" in library.text
 
-        ambiguous = client.get("/plan?status=ambiguous")
-        assert ambiguous.status_code == 200
-        assert "Ambig" in ambiguous.text
-        assert "Volume / chapter" in ambiguous.text
+        supp = client.get("/library/series/manga/Supp")
+        assert supp.status_code == 200
+        assert "Publications" in supp.text
+        assert "Vol. 01" in supp.text
+        sources = client.get("/library/series/manga/Supp?tab=sources")
+        assert sources.status_code == 200
+        assert "Supp - Ch. 001.cbz" in sources.text
+        assert "overlaps existing physical volume" in sources.text
+        # Suppressed sources have no ordinary conversion action.
+        assert "/convert" not in sources.text
 
-        filtered = client.get("/plan?series=Virtual")
-        assert filtered.status_code == 200
-        assert "Virtual" in filtered.text
-        assert 'value="Virtual" selected' in filtered.text
+        virt = client.get("/library/series/manga/Virtual")
+        assert virt.status_code == 200
+        assert "virtual volume" in virt.text
+
+        ambig = client.get("/library/series/manga/Ambig?tab=exceptions")
+        assert ambig.status_code == 200
+        assert "volume assignment unknown" in ambig.text
 
         plan_json = client.get("/api/plan").json()
         blocked = next(
@@ -97,18 +97,22 @@ def test_plan_page_renders_physical_virtual_suppressed_and_ambiguous(env):
             if item["series"] == "Ambig" and not item["ready"]
         )
         queue = client.post(
-            "/ui/plan/queue",
-            data={
-                "confirm": "on",
-                "logical_id": blocked["logical_id"],
-            },
-            follow_redirects=False,
+            "/api/plan/queue",
+            json={"confirm": True, "logical_ids": [blocked["logical_id"]]},
         )
-        assert queue.status_code == 303
-        assert "plan+selection+not+ready" in queue.headers["location"]
+        assert queue.status_code == 400
 
-        api_queue = client.post("/api/plan/queue", json={
-            "confirm": True,
-            "logical_ids": [blocked["logical_id"]],
-        })
-        assert api_queue.status_code == 400
+
+def test_library_navigation_has_no_queue_or_commit_side_effects(env):
+    _add_book(env, "Effect/Effect - Vol. 01.cbz", "Effect", volume="01")
+    before_jobs = env.db.count_jobs()
+    before_logical = len(env.db.list_logical_books())
+    before_suppressed = len(env.db.list_source_suppressions())
+    with TestClient(create_app(env.settings, start_services=False)) as client:
+        login(client, env.settings)
+        for path in ("/library", "/library/series/manga/Effect",
+                     "/library?state=exceptions"):
+            assert client.get(path).status_code == 200
+    assert env.db.count_jobs() == before_jobs
+    assert len(env.db.list_logical_books()) == before_logical
+    assert len(env.db.list_source_suppressions()) == before_suppressed
