@@ -14,6 +14,16 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC18 CWA catalog correction (2026-12-06):** adapter `1.0.2` validates unique
+  logical identity, immutable identifiers and KFX checksum, then corrects only
+  authoritative series/index through supported `calibredb set_metadata` when
+  CWA enrichment supplied wrong catalog values. It preserves display/provider
+  enrichment, re-reads and strictly validates before confirmation. Verified
+  with actual CWA auto metadata returning index 3 for HxH Volume 9; first
+  import, existing uncertain recovery and repeated recovery preserve the CWA
+  record. Published as `v0.1.0-rc.18` (GHCR digest
+  `sha256:7b2ff9e00c972d48cdb0d843f7efde96cdc3881177d0511986ad3c42e3b48136`).
+  See `docs/release-0.1.0-rc.18.md`.
 - **RC17 Library/cache fix (2026-12-06):** production used stale unversioned
   `/static/style.css` from an existing cache. CSS/JS/icon URLs now carry a
   content hash, and the upgrade path was tested with a warmed persistent

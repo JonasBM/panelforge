@@ -4,6 +4,14 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC18 CWA catalog correction (2026-12-06):** adapter `1.0.2` uses shared
+  immutable identity validation and corrects only authoritative series/index
+  after CWA metadata enrichment, preserving enriched title/author/provider IDs
+  and the existing CWA record. Actual CWA auto-metadata test with wrong index
+  passed first import and existing/repeated uncertain recovery without
+  duplicate. Published as `v0.1.0-rc.18` (GHCR digest
+  `sha256:7b2ff9e00c972d48cdb0d843f7efde96cdc3881177d0511986ad3c42e3b48136`).
+  See `docs/release-0.1.0-rc.18.md`.
 - **RC17 Library/cache fix (2026-12-06):** the production layout regression was
   caused by stale unversioned CSS. Static assets now use content-hash URLs;
   the Library is a compact sortable/searchable series table without covers or

@@ -1,7 +1,15 @@
 # PanelForge v0.1.0-rc.18 — CWA catalog index correction
 
-Project version: `0.1.0rc18`. Status: **release candidate prepared; acceptance
-complete, publication pending.**
+Project version: `0.1.0rc18`. Status: **published as a GitHub pre-release and
+public GHCR image.**
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.18` |
+| Source commit | `96dad3b` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.18` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Published digest | `sha256:7b2ff9e00c972d48cdb0d843f7efde96cdc3881177d0511986ad3c42e3b48136` |
 
 This is a minimal CWA adapter correction. Detection, KFX/KDF structure, Guided
 View geometry, planner behavior, metadata generation, automation and the WebUI
