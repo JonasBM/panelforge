@@ -31,6 +31,7 @@
 </nav>
 
 {% if tab == 'publications' %}
+<details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="{{ series_url(library_id, series) }}" role="search">
   <input type="hidden" name="tab" value="publications">
   <input type="hidden" name="return_to" value="{{ return_to }}">
@@ -53,6 +54,7 @@
   <button type="submit">Filter</button>
   <a class="button secondary" href="{{ series_url(library_id, series) }}?tab=publications">Clear</a>
 </form>
+</details>
 
 {% if items %}
 <form id="series-bulk" method="post" action="/ui/library/bulk"
@@ -70,6 +72,11 @@
   <input type="hidden" name="q" value="{{ q }}">
   <div class="bulk-bar">
     <span class="muted small" id="selection-count" data-selection-count>0 selected on this page</span>
+    <span class="action-counts" data-action-counts aria-live="polite">
+      <span>Queue <strong data-action-count="queue" data-filtered="{{ filtered_queueable_total }}" data-all="{{ queueable_total }}">0</strong></span>
+      <span>Re-export <strong data-action-count="reexport" data-filtered="{{ filtered_reexportable_total }}" data-all="{{ reexportable_total }}">0</strong></span>
+      <span>Download <strong data-action-count="download" data-filtered="{{ filtered_downloadable_total }}" data-all="{{ downloadable_total }}">0</strong></span>
+    </span>
     <fieldset class="scope-picker">
       <legend>Apply to</legend>
       <label><input type="radio" name="scope" value="page" checked> <span>Current page</span></label>
@@ -94,8 +101,12 @@
   {% set statuses = item.statuses %}
   <tr class="{{ 'row-muted' if not item.ready and not item.book_id else '' }}">
     <td>
-      {% if item.ready or item.output_url %}
-      <input type="checkbox" name="logical_id" value="{{ item.logical_id }}" form="series-bulk" aria-label="Select {{ item.display_label }}">
+      {% if item.eligible_actions %}
+      <input type="checkbox" name="logical_id" value="{{ item.logical_id }}" form="series-bulk"
+             data-queue="{{ '1' if 'queue' in item.eligible_actions else '0' }}"
+             data-reexport="{{ '1' if 'reexport' in item.eligible_actions else '0' }}"
+             data-download="{{ '1' if 'download' in item.eligible_actions else '0' }}"
+             aria-label="Select {{ item.display_label }}">
       {% else %}
       <span class="muted small" title="Not ready or no output">—</span>
       {% endif %}

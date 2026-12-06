@@ -146,10 +146,11 @@
     <div class="field-grid">
       <label>Retry interval (minutes) <input type="number" min="1" max="1440" name="cwa_retry_minutes" value="{{ settings.cwa.retry_minutes }}"></label>
       <label>Max attempts <input type="number" min="1" max="50" name="cwa_max_attempts" value="{{ settings.cwa.max_attempts }}"></label>
-      <label>Readiness max age (hours) <input type="number" min="1" max="720" name="cwa_readiness_max_age_hours" value="{{ settings.cwa.readiness_max_age_hours }}"></label>
+      <label>Readiness age advisory (hours) <input type="number" min="1" max="720" name="cwa_readiness_max_age_hours" value="{{ settings.cwa.readiness_max_age_hours }}"></label>
     </div>
     <p class="muted small">
-      Adapter: {{ badge('ok','ready') if cwa_status.readiness.adapter_ready else badge('warn','not ready') }}.
+      Adapter: {{ badge('ok','ready') if cwa_status.readiness.adapter_ready else badge('warn','not ready') }}
+      {% if cwa_status.readiness.get('adapter_stale') %} {{ badge('warn', 'last check ' ~ cwa_status.readiness.get('readiness_age_hours') ~ 'h ago') }}{% endif %}.
       Exchange mounted: {{ 'yes' if cwa_status.readiness.exchange_exists else 'no' }}.
       Handoffs: pending {{ cwa_status.counts.pending }}, submitted {{ cwa_status.counts.submitted }}, confirmed {{ cwa_status.counts.confirmed }}, uncertain {{ cwa_status.counts.uncertain }}, failed {{ cwa_status.counts.failed }}.
     </p>

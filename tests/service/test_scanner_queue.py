@@ -135,3 +135,23 @@ def test_two_libraries_same_filename_are_namespaced(tmp_path):
     rels = {b["output_relpath"] for b in books}
     assert len(rels) == 2
     assert all("/" in rel for rel in rels)
+
+
+def test_scan_refreshes_mangarr_membership_when_automation_is_manual(env, monkeypatch):
+    from panelforge.organization.mangarr import MangarrData
+    from panelforge.service import scanner
+
+    env.settings.metadata.enabled = True
+    env.settings.metadata.mangarr_url = "http://mangarr:3000"
+    env.settings.metadata.mangarr_api_key = "key"
+    seen = {}
+
+    def fake_refresh(settings, db, series_names, **kwargs):
+        seen["refresh"] = kwargs.get("refresh")
+        seen["series"] = set(series_names)
+        return MangarrData("ok")
+
+    monkeypatch.setattr(scanner, "load_series_details", fake_refresh)
+    scanner.scan_once(env.settings, env.db)
+    assert seen["refresh"] is True
+    assert "Test Series" in seen["series"]

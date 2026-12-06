@@ -1,6 +1,6 @@
 # 0024 — CWA confirmation identity and reconciliation
 
-Date: 2026-12-06. Status: accepted for RC14.
+Date: 2026-12-06. Status: accepted for the combined RC15 release.
 
 ## Context
 
@@ -36,6 +36,15 @@ the KFX revision, so a stale error could affect a different revision.
 7. The supported operator trigger is
    `panelforge cwa-reconcile --config-dir /config [--json]`. The service also
    runs the same reconciliation loop every 15 seconds.
+8. An inspected uncertain handoff can be explicitly re-evaluated with
+   `panelforge cwa-recover --book-id N --confirm`. It uses a fresh one-off
+   request identity while the adapter still verifies the existing logical/KFX
+   identity; matching old errors are archived, not deleted. It is never
+   automatic.
+9. Readiness schema/version checks remain fail-closed. `checked_at` age is
+   advisory rather than a hard daily expiry because the adapter re-checks the
+   metadata-reader plugin before every managed import. This permits unattended
+   operation without weakening current compatibility checks.
 
 ## Consequences
 

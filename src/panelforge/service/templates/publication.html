@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import badge, pager, empty %}
-{% block title %}{{ publication.title }} — PanelForge{% endblock %}
+{% block title %}{{ publication.header_title }} — PanelForge{% endblock %}
 {% block content %}
 {% set statuses = publication.statuses %}
 <nav class="breadcrumbs" aria-label="Breadcrumb">
@@ -18,8 +18,8 @@
     {% endif %}
   </div>
   <div class="pub-title">
-    <p class="eyebrow">{{ publication.series }}{% if publication.volume %} · Volume {{ publication.volume }}{% endif %}{% if publication.chapter %} · Chapter {{ publication.chapter }}{% endif %}</p>
-    <h1>{{ publication.title }}</h1>
+    <p class="eyebrow">{{ publication.series }}</p>
+    <h1>{{ publication.header_title }}</h1>
     <p class="muted">
       {{ publication.authors|join(', ') or 'Author not resolved' }}
       {% if publication.language %} · {{ publication.language }}{% endif %}
@@ -138,6 +138,7 @@
     {% if publication.book %}<a class="button secondary" href="/books/{{ publication.book_id }}/gallery?severity={{ severity }}&return_to={{ current_url|urlencode }}">Open gallery</a>{% endif %}
   </div>
 </div>
+<details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="/library/publications/{{ publication.logical_id }}">
   <input type="hidden" name="tab" value="pages">
   <label>Severity
@@ -152,6 +153,7 @@
   <button type="submit">Filter</button>
   <a class="button secondary" href="/library/publications/{{ publication.logical_id }}?tab=pages">Clear</a>
 </form>
+</details>
 {% if page_rows %}
 <div class="table-wrap">
 <table>
@@ -269,6 +271,7 @@
 <div class="page-head compact">
   <div><h2>Activity</h2><p class="muted">{{ activity_total }} event{{ '' if activity_total == 1 else 's' }} for this publication.</p></div>
 </div>
+<details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="/library/publications/{{ publication.logical_id }}">
   <input type="hidden" name="tab" value="activity">
   <label>Level
@@ -281,6 +284,7 @@
   </label>
   <button type="submit">Filter</button>
 </form>
+</details>
 {% if activity %}
 <div class="table-wrap">
 <table>

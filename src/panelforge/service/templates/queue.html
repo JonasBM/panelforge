@@ -33,6 +33,7 @@
   <a href="/queue?view=all" class="{{ 'active' if view == 'all' else '' }}">Recent terminal</a>
 </nav>
 
+<details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="/queue">
   <input type="hidden" name="view" value="{{ view }}">
   <label>State
@@ -47,6 +48,7 @@
   <button type="submit">Filter</button>
   <a class="button secondary" href="/queue?view={{ view }}">Clear</a>
 </form>
+</details>
 
 {% if jobs %}
 <div class="table-wrap">

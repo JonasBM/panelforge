@@ -184,13 +184,34 @@ def test_cwa_api_status_and_submit_confirmation(env):
         assert client.post("/api/cwa/submit-completed", json={}).status_code == 400
 
 
-def test_cwa_stale_readiness_is_not_accepted(env):
+def test_cwa_stale_readiness_is_advisory_but_version_checked(env):
     from datetime import UTC, datetime, timedelta
 
     cfg = _enable_cwa(env)
     ready = cfg.exchange_dir / ".panelforge" / "adapter-ready.json"
     data = json.loads(ready.read_text())
     data["checked_at"] = (datetime.now(UTC) - timedelta(hours=48)).isoformat(timespec="seconds")
+    ready.write_text(json.dumps(data))
+    readiness = cwa.readiness(env.settings)
+    assert readiness["adapter_ready"] is True
+    assert readiness["adapter_stale"] is True
+    assert readiness["readiness_age_hours"] >= 47
+
+    data["version"] = "0.0.0"
+    ready.write_text(json.dumps(data))
+    assert cwa.readiness(env.settings)["adapter_ready"] is False
+
+
+def test_cwa_future_or_malformed_readiness_is_rejected(env):
+    from datetime import UTC, datetime, timedelta
+
+    cfg = _enable_cwa(env)
+    ready = cfg.exchange_dir / ".panelforge" / "adapter-ready.json"
+    data = json.loads(ready.read_text())
+    data["checked_at"] = (datetime.now(UTC) + timedelta(hours=1)).isoformat(timespec="seconds")
+    ready.write_text(json.dumps(data))
+    assert cwa.readiness(env.settings)["adapter_ready"] is False
+    data["checked_at"] = "not-a-date"
     ready.write_text(json.dumps(data))
     assert cwa.readiness(env.settings)["adapter_ready"] is False
 
@@ -354,3 +375,54 @@ def test_cwa_reconcile_cli_runs_supported_operator_pass(env, capsys):
     assert payload["enabled"] is True
     assert payload["adapter_ready"] is True
     assert payload["messages"] == []
+
+
+def test_explicit_uncertain_recovery_uses_fresh_request_and_archives_error(env):
+    cfg, book, metadata, logical_id, opf, _kfx, digest, result = _submit_fixture(env)
+    with env.db.transaction() as conn:
+        conn.execute(
+            "UPDATE books SET output_relpath=? WHERE id=?",
+            ("Test Series - Vol. 01.kfx", book["id"]),
+        )
+        conn.execute(
+            "UPDATE cwa_handoff SET status='uncertain', last_error=? WHERE book_id=?",
+            ("import completed without identifier", book["id"]),
+        )
+    env.db.upsert_book_metadata(book["id"], metadata.to_dict())
+    (env.settings.output_dir / "Test Series - Vol. 01.opf").write_bytes(opf)
+    (env.settings.output_dir / "Test Series - Vol. 01.cover.jpg").write_bytes(b"cover-bytes")
+    old_error = cfg.exchange_dir / ".panelforge" / "errors" / "old-error.json"
+    old_error.parent.mkdir(parents=True, exist_ok=True)
+    old_error.write_text(json.dumps({
+        "schema": cwa.ERROR_SCHEMA, "version": 1, "request_id": "old-error",
+        "kfx_sha256": digest, "logical_id": logical_id,
+        "uncertain": True, "message": "old uncertainty",
+    }), encoding="utf-8")
+
+    recovered = cwa.recover_uncertain(env.settings, env.db, book["id"])
+    assert recovered["status"] == "submitted"
+    assert recovered["request_id"] != result["request_id"]
+    assert "-recover-" in recovered["request_id"]
+    assert not old_error.exists()
+    assert list((cfg.exchange_dir / ".panelforge" / "resolved").rglob("old-error.json"))
+    state = env.db.get_cwa_handoff(book["id"])
+    assert state["status"] == "submitted"
+    assert state["ingest_name"] == f"{recovered['request_id']}.kfx"
+
+    _write_confirmation(cfg, recovered["request_id"], kfx_sha256=digest,
+                        logical_id=logical_id, cwa_book_id=91)
+    cwa.reconcile(env.settings, env.db)
+    assert env.db.get_cwa_handoff(book["id"])["status"] == "confirmed"
+
+
+def test_confirmation_for_identical_kfx_but_other_logical_is_ignored(env):
+    cfg, book, metadata, _logical_id, opf, kfx, digest, _result = _submit_fixture(env)
+    _write_confirmation(cfg, "other-publication", kfx_sha256=digest,
+                        logical_id="some-other-logical-id", cwa_book_id=55)
+    again = cwa.submit_book(
+        env.settings, env.db, book=book, kfx=kfx, opf_bytes=opf,
+        cover_bytes=b"cover-bytes", cover_extension="jpg", metadata=metadata,
+    )
+    assert again["status"] == "submitted"
+    cwa.reconcile(env.settings, env.db)
+    assert env.db.get_cwa_handoff(book["id"])["status"] == "submitted"

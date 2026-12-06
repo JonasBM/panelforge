@@ -37,8 +37,12 @@ page per panel.
   IDs, ignores stale revisions, and marks mismatched or conflicting
   confirmations uncertain. Pending/submitted handoffs retry the same request;
   uncertain/failed handoffs do not auto-resubmit. The supported operator pass
-  is `panelforge cwa-reconcile --config-dir /config [--json]`. See decision
-  0024.
+  is `panelforge cwa-reconcile --config-dir /config [--json]`; inspected
+  uncertain records can be explicitly re-evaluated with
+  `panelforge cwa-recover --book-id N --confirm`. Readiness age is advisory,
+  while schema/version checks and the adapter's per-import plugin check remain
+  fail-closed. See decision 0024. This is released together with RC15 as
+  `v0.1.0-rc.15`.
 - **RC13 virtual publication fixes (2026-12-05):** virtual volumes now use the
   shared physical metadata pipeline with planner volume identity (title,
   series, volume, edition, language) and provider enrichment; OPF includes

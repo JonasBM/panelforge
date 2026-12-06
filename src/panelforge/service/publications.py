@@ -135,6 +135,17 @@ def _numeric_key(value: Any) -> tuple[int, Any]:
         return (1, text.casefold())
 
 
+def _header_title(item: PlanItem, title: str) -> str:
+    series = str(item.identity.series or "").strip()
+    label = _display_label(item)
+    text = str(title or "").strip()
+    if not text or text.casefold() == series.casefold():
+        return label
+    if series and text.casefold().startswith(series.casefold() + " vol"):
+        return label
+    return text
+
+
 def _display_label(item: PlanItem) -> str:
     volume = str(item.identity.volume or "").strip()
     chapter = str(item.identity.chapter or "").strip()
@@ -282,17 +293,16 @@ def _item_view(settings: ServiceSettings, db: Database, item: PlanItem,
     current = [_source_key(_as_source(source)) for source in item.sources]
     source_changed = bool(recorded and current and recorded != current)
     book_id = int(book["id"]) if book else None
-    active = bool(public_book and public_book.get("job_state") in {
-        "queued", "detecting", "exporting", "validating", "publishing"
-    })
     output_exists = status["output_exists"]
-    can_queue = bool(item.ready and not active and not output_exists)
-    can_reexport = bool(book_id and output_exists and not active)
-    can_redetect = bool(book_id and not active)
+    suppressed_book_ids = {
+        int(row["source"]["book_id"]) for row in suppressed
+        if isinstance(row.get("source"), dict) and row["source"].get("book_id")
+    }
+    suppressed_source = bool(book_id and book_id in suppressed_book_ids)
     authors = _meta_value(meta, "authors", []) or []
     language = str(item.identity.language or _meta_value(meta, "language", "") or "")
     edition = str(item.identity.edition or _meta_value(meta, "edition", "") or "")
-    return {
+    view = {
         "logical_id": item.logical_id,
         "plan_item": item,
         "kind": item.kind,
@@ -313,6 +323,7 @@ def _item_view(settings: ServiceSettings, db: Database, item: PlanItem,
         "page_count": item.page_count,
         "title": _title(item, meta),
         "display_label": _display_label(item),
+        "header_title": _header_title(item, _title(item, meta)),
         "authors": authors,
         "ready": bool(item.ready),
         "ambiguous": bool(item.ambiguous),
@@ -331,16 +342,24 @@ def _item_view(settings: ServiceSettings, db: Database, item: PlanItem,
         "source_changed": source_changed,
         "revision_changed": bool(source_changed and output_exists),
         "statuses": status,
-        "can_queue": can_queue,
-        "can_reexport": can_reexport,
-        "can_redetect": can_redetect,
+        "suppressed": suppressed_source,
         "output_url": f"/api/books/{book_id}/download" if book_id and output_exists else "",
         "cover_url": f"/api/books/{book_id}/cover" if book_id and _cover_exists(settings, book) else "",
     }
+    view["eligible_actions"] = [
+        action for action in ("queue", "reexport", "redetect", "download")
+        if action_eligible(view, action)
+    ]
+    view["can_queue"] = "queue" in view["eligible_actions"]
+    view["can_reexport"] = "reexport" in view["eligible_actions"]
+    view["can_redetect"] = "redetect" in view["eligible_actions"]
+    view["can_download"] = "download" in view["eligible_actions"]
+    return view
 
 
 def build_current_plan(settings: ServiceSettings, db: Database,
-                       *, cache_only: bool = False) -> Plan:
+                       *, cache_only: bool = False,
+                       refresh: bool = False) -> Plan:
     series_names = set(db.list_series_names())
     aliases = {
         row["alias"]: row["canonical"]
@@ -354,6 +373,7 @@ def build_current_plan(settings: ServiceSettings, db: Database,
             provider_ids=db.list_series_provider_ids(),
             series_aliases=aliases,
             cache_only=cache_only,
+            refresh=refresh,
         ),
         chapter_first=db.chapter_first_series(),
     )
@@ -361,8 +381,11 @@ def build_current_plan(settings: ServiceSettings, db: Database,
 
 def build_projection(settings: ServiceSettings, db: Database,
                      *, plan: Plan | None = None,
-                     cache_only: bool = False) -> Projection:
-    plan = plan or build_current_plan(settings, db, cache_only=cache_only)
+                     cache_only: bool = False,
+                     refresh: bool = False) -> Projection:
+    plan = plan or build_current_plan(
+        settings, db, cache_only=cache_only, refresh=refresh
+    )
     books = {int(book["id"]): book for book in db.list_books(limit=1_000_000)}
     cwa = {int(row["book_id"]): row for row in db.list_cwa_handoffs(limit=1_000_000)}
     logical_rows = db.list_logical_books(limit=1_000_000)
@@ -629,13 +652,26 @@ def filter_series_items(items: list[dict[str, Any]], *, state: str = "all",
 
 
 def action_eligible(item: dict[str, Any], action: str) -> bool:
-    active = bool(item.get("book") and item["book"].get("job_state") in {
-        "queued", "detecting", "exporting", "validating", "publishing"
-    })
+    book = item.get("book") or {}
+    state = str(book.get("job_state") or "")
+    active = state in {"queued", "detecting", "exporting", "validating", "publishing"}
     if action == "download":
         return bool(item.get("output_url"))
+    if item.get("suppressed"):
+        return False
+    if book.get("availability") == "missing" or state == "source_missing":
+        return False
     if action == "reexport":
-        return bool(item.get("book_id") and not active)
+        return bool(
+            item.get("book_id") and not active
+            and (item.get("output_url") or state in {
+                "completed", "completed_with_warnings", "needs_review"
+            })
+        )
+    if action == "redetect":
+        return bool(
+            item.get("book_id") and not active and book.get("metadata_relpath")
+        )
     return bool(item["ready"] and not active and not item.get("output_url"))
 
 
@@ -654,7 +690,7 @@ def validate_book_queue(settings: ServiceSettings, db: Database,
     publication, or when it is an existing publication being re-exported/
     redetected.  There is no hidden bypass path.
     """
-    projection = build_projection(settings, db)
+    projection = build_projection(settings, db, refresh=True)
     logical = db.get_logical_book(int(book["id"]))
     if logical and logical.get("source_kind") == "virtual":
         if book.get("availability") == "missing":
@@ -723,7 +759,7 @@ def queue_publications(settings: ServiceSettings, db: Database,
     not allow a new conversion of an incomplete or suppressed source.
     """
     with _queue_lock:
-        projection = projection or build_projection(settings, db)
+        projection = projection or build_projection(settings, db, refresh=True)
         selected = _selected_items(projection, logical_ids, allow_existing=allow_existing)
         planned_ids = [item["logical_id"] for item in selected
                        if item.get("logical_id") in {x.logical_id for x in projection.plan.items}]
@@ -778,7 +814,7 @@ def queue_automatic(settings: ServiceSettings, db: Database,
     libraries = {lib.id: lib for lib in settings.libraries if lib.enabled}
     if not any(lib.automation != "manual" for lib in libraries.values()):
         return 0
-    projection = build_projection(settings, db)
+    projection = build_projection(settings, db, refresh=True)
     selected: list[str] = []
     for item in projection.items:
         library_id = str(item["sources"][0].get("library_id") or "") if item["sources"] else ""

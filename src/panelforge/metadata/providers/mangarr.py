@@ -43,9 +43,10 @@ class MangarrClient:
         data = self._get("/series")
         return len(data) if isinstance(data, list) else 0
 
-    def list_series(self, cache: MetadataCache, *, ttl_seconds: float = 3600) -> list[dict[str, Any]]:
+    def list_series(self, cache: MetadataCache, *, ttl_seconds: float = 3600,
+                    refresh: bool = False) -> list[dict[str, Any]]:
         hit = cache.get("mangarr", "series-list", allow_stale=True)
-        if hit and not hit[1]:
+        if hit and not hit[1] and not refresh:
             return list(hit[0])
         try:
             data = self._get("/series")
@@ -61,10 +62,11 @@ class MangarrClient:
         return []
 
     def series_detail(self, series_id: str, cache: MetadataCache, *,
-                      ttl_seconds: float = 168 * 3600) -> dict[str, Any] | None:
+                      ttl_seconds: float = 168 * 3600,
+                      refresh: bool = False) -> dict[str, Any] | None:
         key = f"series:{series_id}"
         hit = cache.get("mangarr", key, allow_stale=True)
-        if hit and not hit[1]:
+        if hit and not hit[1] and not refresh:
             return hit[0] if isinstance(hit[0], dict) else None
         try:
             data = self._get(f"/series/{series_id}")

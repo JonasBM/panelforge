@@ -60,6 +60,17 @@
         : current === "filtered"
           ? `All filtered results (${bulk.dataset.filtered}; ${filteredEligible} eligible for this action)`
           : `All eligible in series (${allEligible} for this action)`;
+      document.querySelectorAll("[data-action-count]").forEach((el) => {
+        const key = el.dataset.actionCount;
+        if (current === "page") {
+          el.textContent = String(boxes().filter((box) => box.checked
+            && box.dataset[key] === "1").length);
+        } else if (current === "filtered") {
+          el.textContent = el.dataset.filtered || "0";
+        } else {
+          el.textContent = el.dataset.all || "0";
+        }
+      });
     };
     bulk.addEventListener("change", update);
     boxes().forEach((box) => box.addEventListener("change", update));

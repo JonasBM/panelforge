@@ -22,6 +22,7 @@
   {% if cwa_status.enabled %}<a href="/activity?tab=deliveries">Delivery status</a>{% endif %}
 </div>
 
+<details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="/library" role="search">
   <input type="hidden" name="view" value="{{ view }}">
   <label>Library
@@ -50,6 +51,7 @@
   <button type="submit">Filter</button>
   <a class="button secondary" href="/library">Clear</a>
 </form>
+</details>
 
 <div class="view-toggle" role="group" aria-label="Library layout">
   <a href="{{ grid_url }}" class="{{ 'active' if view == 'grid' else '' }}" aria-current="{{ 'page' if view == 'grid' else 'false' }}">Covers</a>

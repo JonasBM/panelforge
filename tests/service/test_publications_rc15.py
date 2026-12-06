@@ -348,3 +348,49 @@ def test_series_publications_sort_numerically_and_use_placeholder(env):
         page = client.get("/library/series/manga/Numeric")
         assert page.status_code == 200
         assert page.text.index(">Vol. 2<") < page.text.index(">Vol. 10<")
+
+
+def test_displayed_actions_match_backend_eligibility(env):
+    from panelforge.service.publications import action_eligible
+
+    _book(env, "Eligible/Eligible - Vol. 01.cbz", "Eligible", volume="01")
+    _book(env, "Eligible/Eligible - Vol. 02.cbz", "Eligible", volume="02",
+          output="Eligible/Eligible - Vol. 02.kfx")
+    _book(env, "Eligible/Eligible - Ch. 001.cbz", "Eligible", volume="01",
+          chapter="001")
+    projection = build_projection(env.settings, env.db, cache_only=True)
+    assert projection.items
+    for item in projection.items:
+        assert item["can_queue"] is action_eligible(item, "queue")
+        assert item["can_reexport"] is action_eligible(item, "reexport")
+        assert item["can_redetect"] is action_eligible(item, "redetect")
+        assert item["can_download"] is action_eligible(item, "download")
+        if item["suppressed"]:
+            assert item["can_queue"] is False
+            assert item["can_reexport"] is False
+            assert item["can_redetect"] is False
+
+
+def test_publication_header_simplifies_repeated_series_titles(env):
+    book_id = _book(env, "Titles/Titles - Vol. 01.cbz", "Titles", volume="01")
+    with env.db.transaction() as conn:
+        conn.execute("UPDATE books SET title=? WHERE id=?",
+                     ("Titles Vol. 01", book_id))
+    projection = build_projection(env.settings, env.db, cache_only=True)
+    item = next(item for item in projection.items if item["book_id"] == book_id)
+    assert item["display_label"] == "Vol. 01"
+    assert item["header_title"] == "Vol. 01"
+
+
+def test_series_page_exposes_collapsible_filters_and_action_counts(env):
+    _book(env, "Counts/Counts - Vol. 01.cbz", "Counts", volume="01")
+    _book(env, "Counts/Counts - Vol. 02.cbz", "Counts", volume="02",
+          output="Counts/Counts - Vol. 02.kfx")
+    with TestClient(create_app(env.settings, start_services=False)) as client:
+        login(client, env.settings)
+        page = client.get("/library/series/manga/Counts")
+        assert page.status_code == 200
+        assert 'class="filters-drawer"' in page.text
+        assert 'data-action-count="queue"' in page.text
+        assert 'data-action-count="reexport"' in page.text
+        assert 'data-action-count="download"' in page.text

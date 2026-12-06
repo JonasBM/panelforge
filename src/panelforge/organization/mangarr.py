@@ -77,7 +77,8 @@ def load_series_details(settings: ServiceSettings, db: Database,
                         series_names: set[str],
                         provider_ids: dict[str, set[str]] | None = None,
                         series_aliases: dict[str, str] | None = None,
-                        *, cache_only: bool = False) -> MangarrData:
+                        *, cache_only: bool = False,
+                        refresh: bool = False) -> MangarrData:
     """Return matched Mangarr details with explicit provider states.
 
     The planner still works without provider data; every unmatched or failed
@@ -102,7 +103,7 @@ def load_series_details(settings: ServiceSettings, db: Database,
         series = list(hit[0])
     else:
         try:
-            series = client.list_series(cache)
+            series = client.list_series(cache, refresh=refresh)
         except Exception as exc:
             state, detail = _provider_failure(exc)
             log.warning("Mangarr series list unavailable: %s", detail)
@@ -158,7 +159,7 @@ def load_series_details(settings: ServiceSettings, db: Database,
             detail = hit[0] if hit and isinstance(hit[0], dict) else None
         else:
             try:
-                detail = client.series_detail(series_id, cache)
+                detail = client.series_detail(series_id, cache, refresh=refresh)
             except Exception as exc:
                 state, reason = _provider_failure(exc)
                 log.warning("Mangarr detail unavailable for %s: %s", series_id, reason)

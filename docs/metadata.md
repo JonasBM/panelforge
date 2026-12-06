@@ -77,3 +77,15 @@ is applied without restarting the container. Changing the Mangarr URL clears the
 stored key unless the administrator explicitly confirms keeping it for the new
 server. Metadata cache and book metadata live under the existing persistent
 `/config` mount, so they survive Docker recreation.
+
+
+## Mangarr cache freshness
+
+Page rendering uses the existing cached Mangarr series and membership data and
+never performs a synchronous provider request. Scans refresh the provider cache
+automatically, including when automation is manual. Planning/queue write paths
+also force a refresh before eligibility decisions. Changing the Mangarr URL
+clears cached provider entries and verified series links; replacing or clearing
+the API key invalidates the provider cache. This keeps displayed readiness and
+the backend queue decision aligned while avoiding network I/O during page
+rendering.

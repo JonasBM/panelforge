@@ -1215,6 +1215,11 @@ class Database:
                  1 if confirmed else 0, utcnow()),
             )
 
+    def clear_series_links(self) -> int:
+        with self.transaction() as conn:
+            cur = conn.execute("DELETE FROM series_links")
+            return int(cur.rowcount or 0)
+
     def get_series_link(self, library_id: str, series_key: str,
                         provider: str) -> dict[str, Any] | None:
         conn = self.connect()

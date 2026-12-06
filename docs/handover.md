@@ -18,7 +18,11 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
   scans all confirmation/error files and recovers late confirmations while
   rejecting stale revisions and marking logical/record conflicts uncertain.
   Uncertain/failed handoffs do not auto-resubmit. Operator pass:
-  `panelforge cwa-reconcile --config-dir /config [--json]`. See decision 0024.
+  `panelforge cwa-reconcile --config-dir /config [--json]`; inspected
+  uncertain records use `panelforge cwa-recover --book-id N --confirm`.
+  Readiness age is advisory; version/schema and per-import plugin checks remain
+  fail-closed. Released together with RC15 as `v0.1.0-rc.15`. See decision
+  0024.
 - **RC13 virtual publication fixes (2026-12-05):** virtual volume metadata uses
   the shared physical pipeline and planner volume identity; OPF author,
   language, series index, edition, provider IDs, logical ID and cover are

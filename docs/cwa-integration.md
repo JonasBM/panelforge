@@ -76,12 +76,16 @@ version and `checked_at` timestamp. PanelForge rejects the file if:
 - it is missing or `ready` is false;
 - the adapter version is not the expected version;
 - the plugin version is not the expected version;
-- `checked_at` is missing, in the future, or older than
-  `readiness_max_age_hours` (default 24, configurable).
+- `checked_at` is missing, malformed, or in the future.
 
-The adapter also re-checks the plugin before every managed import. An old
-readiness file is never proof of current compatibility. After updating CWA,
-Calibre, the adapter or the metadata reader:
+`checked_at` older than `readiness_max_age_hours` is reported as an advisory
+stale-age flag, not a hard rejection. This keeps unattended operation from
+requiring a daily console command. Version/schema checks remain fail-closed, and
+the adapter re-checks the installed metadata-reader plugin before every managed
+import. A stale readiness file therefore cannot bypass current compatibility;
+it only avoids an artificial daily expiry.
+
+After updating CWA, Calibre, the adapter or the metadata reader:
 
 1. Disable PanelForge CWA handoff.
 2. Replace the assets and reinstall the plugin with the CWA runtime user.
@@ -179,10 +183,20 @@ For `uncertain` records:
    tools.
 3. Do not resubmit automatically. If a matching confirmation exists, the next
    reconciliation pass confirms it.
-4. If the CWA-side issue was corrected and no confirmation exists, explicitly
-   re-export/re-publish after operator review. The same logical/KFX identity is
-   re-evaluated; stale confirmation/error files for other revisions are
-   ignored.
+4. If the record exists and matches the expected KFX but the confirmation was
+   lost, run the explicit recovery action after inspection:
+
+   ```bash
+   panelforge cwa-recover --book-id N --confirm
+   ```
+
+   This creates a fresh one-off request identity; the adapter still verifies
+   the logical identifier and KFX SHA-256 and confirms the existing record
+   without importing a duplicate. Matching old error files are archived under
+   `.panelforge/resolved/`.
+5. If the record does not match or the adapter reports a conflict, resolve it in
+   CWA/Calibre before another explicit recovery. Stale confirmation/error files
+   for other revisions remain ignored.
 
 ## 5. Deployment
 

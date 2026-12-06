@@ -179,3 +179,23 @@ def test_mangarr_test_connection_uses_live_api_and_explicit_confirmation(
         assert response.status_code == 303
         assert "mangarr+connection+ok+2+series" in response.headers["location"]
         assert _MangarrHandler.received_keys[-1] == "stored-key"
+
+
+def test_mangarr_url_change_invalidates_provider_cache_and_links(env):
+    from panelforge.metadata.cache import MetadataCache
+
+    env.settings.metadata.mangarr_url = "http://old:3000"
+    env.settings.save()
+    cache = MetadataCache(env.settings.metadata_cache_path)
+    cache.set("mangarr", "series-list", [{"id": 1}], ttl_seconds=3600)
+    env.db.set_series_link("manga", "Series", "mangarr", "1",
+                           method="exact", confirmed=True)
+
+    with TestClient(create_app(env.settings, start_services=False)) as client:
+        login(client, env.settings)
+        assert _post_settings(
+            client, mangarr_url="http://new:3000", mangarr_api_key=""
+        ).status_code == 303
+
+    assert cache.get("mangarr", "series-list", allow_stale=True) is None
+    assert env.db.get_series_link("manga", "Series", "mangarr") is None

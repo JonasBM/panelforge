@@ -19,7 +19,9 @@
   <span>Submitted <strong>{{ cwa_counts.submitted }}</strong></span>
   <span>Confirmed <strong>{{ cwa_counts.confirmed }}</strong></span>
   {% if cwa_counts.uncertain %}<span class="warn-text">Uncertain <strong>{{ cwa_counts.uncertain }}</strong></span>{% endif %}
-  <span>Adapter {{ badge('ok','ready') if cwa_status.readiness.adapter_ready else badge('warn','not ready') }}</span>
+  <span>Adapter {{ badge('ok','ready') if cwa_status.readiness.adapter_ready else badge('warn','not ready') }}
+    {% if cwa_status.readiness.get('adapter_stale') %}{{ badge('warn', 'last check ' ~ cwa_status.readiness.get('readiness_age_hours') ~ 'h ago') }}{% endif %}
+  </span>
 </div>
 
 <nav class="tabs" aria-label="Activity sections">
@@ -29,6 +31,7 @@
 </nav>
 
 {% if tab == 'jobs' %}
+<details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="/activity" role="search">
   <input type="hidden" name="tab" value="jobs">
   <label class="grow">Search jobs <input type="search" name="q" value="{{ q }}" placeholder="Title, path or error"></label>
@@ -36,6 +39,7 @@
   <button type="submit">Filter</button>
   <a class="button secondary" href="/activity?tab=jobs">Clear</a>
 </form>
+</details>
 {% if jobs %}
 <div class="table-wrap">
 <table>
@@ -62,6 +66,7 @@
 {% endif %}
 
 {% elif tab == 'events' %}
+<details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="/activity" role="search">
   <input type="hidden" name="tab" value="events">
   <label>Level
@@ -75,6 +80,7 @@
   <button type="submit">Filter</button>
   <a class="button secondary" href="/activity?tab=events">Clear</a>
 </form>
+</details>
 {% if events %}
 <div class="table-wrap">
 <table>

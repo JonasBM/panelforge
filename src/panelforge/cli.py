@@ -215,6 +215,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config-dir", type=Path, default=None)
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("cwa-recover",
+                       help="explicitly re-evaluate an uncertain CWA handoff")
+    p.add_argument("--book-id", type=int, required=True)
+    p.add_argument("--confirm", action="store_true",
+                   help="confirm that the CWA/library record has been inspected")
+    p.add_argument("--config-dir", type=Path, default=None)
+    p.add_argument("--json", action="store_true")
+
     p = sub.add_parser("backup", help="back up the database and settings")
     p.add_argument("output", type=Path)
     p.add_argument("--config-dir", type=Path, default=None)
@@ -565,6 +573,35 @@ def _dispatch(args: argparse.Namespace) -> int:
             )
             for message in messages:
                 print(message)
+        return EXIT_OK
+
+    if args.command == "cwa-recover":
+        import json as _json
+
+        from .service import cwa
+        from .service.db import Database
+        from .service.settings import ServiceSettings
+
+        if not args.confirm:
+            print("error: --confirm is required after inspecting the CWA record",
+                  file=sys.stderr)
+            return EXIT_ERROR
+        settings = ServiceSettings.load(args.config_dir)
+        settings.ensure_dirs()
+        db = Database(settings.db_path)
+        db.migrate()
+        try:
+            result = cwa.recover_uncertain(settings, db, args.book_id)
+        except cwa.CwaError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+        if args.json:
+            print(_json.dumps(result, indent=2))
+        else:
+            print(
+                f"CWA recovery {result.get('status')}: book {args.book_id} "
+                f"request {result.get('request_id')}"
+            )
         return EXIT_OK
 
     if args.command == "backup":

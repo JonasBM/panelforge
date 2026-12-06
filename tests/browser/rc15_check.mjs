@@ -123,6 +123,14 @@ await page.goto(`${base}/library/series/manga/Aurora%20Saga?state=ready&per_page
 if (!(await page.locator('input[name="scope"][value="filtered"]').count())) failures.push("bulk scope controls missing");
 const countText = await page.locator("[data-selection-count]").innerText();
 if (!countText.includes("selected")) failures.push("bulk selection count missing");
+const queueCount = await page.locator('[data-action-count="queue"]').innerText();
+if (!/^\d+$/.test(queueCount.trim())) failures.push("operation-specific queue count missing");
+const firstCheckbox = page.locator('input[name="logical_id"]').first();
+if (await firstCheckbox.count()) {
+  await firstCheckbox.check();
+  const selected = await page.locator("[data-selection-count]").innerText();
+  if (!selected.includes("1 selected")) failures.push("bulk selected count did not update");
+}
 const link = page.locator('a.pub-label').first();
 await link.click();
 await page.waitForURL(/library\/publications/);
@@ -142,6 +150,16 @@ await page.close();
 for (const [name, path] of pages.filter(([name]) => !name.includes("login"))) {
   await checkPage(mobile, "mobile", name, path);
 }
+page = await mobile.newPage();
+await login(page);
+await page.goto(`${base}/library/series/manga/Aurora%20Saga`, { waitUntil: "networkidle" });
+if (!(await page.locator("details.filters-drawer").count())) failures.push("mobile filter drawer missing");
+await page.locator("details.filters-drawer > summary").first().click();
+if (await page.locator("details.filters-drawer").first().getAttribute("open") !== null) {
+  failures.push("mobile filter drawer did not collapse");
+}
+await shot(page, "mobile", "04-series-filters-collapsed", false);
+await page.close();
 await mobile.close();
 
 await browser.close();

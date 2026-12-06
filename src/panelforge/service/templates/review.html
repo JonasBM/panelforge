@@ -16,6 +16,7 @@
   <a href="/review?severity=advisory" class="{{ 'active' if severity == 'advisory' else '' }}">Advisory <span class="tab-count">{{ advisory_total }}</span></a>
 </nav>
 
+<details class="filters-drawer" open><summary>Filters</summary>
 <form class="filter-bar" method="get" action="/review" role="search">
   <input type="hidden" name="severity" value="{{ severity }}">
   <label class="grow">Search <input type="search" name="q" value="{{ q }}" placeholder="Title, series or path"></label>
@@ -24,6 +25,7 @@
   <button type="submit">Filter</button>
   <a class="button secondary" href="/review?severity={{ severity }}">Clear</a>
 </form>
+</details>
 
 {% if books %}
 <div class="table-wrap">
@@ -34,7 +36,7 @@
   {% for book in books %}
   <tr>
     <td>
-      {% if book.publication %}<a class="strong-link" href="/library/publications/{{ book.publication.logical_id }}">{{ book.publication.title }}</a>
+      {% if book.publication %}<a class="strong-link" href="/library/publications/{{ book.publication.logical_id }}">{{ book.publication.display_label }}</a>
       {% else %}<a class="strong-link" href="/library/sources/{{ book.id }}">{{ book.title or book.relative_path }}</a>{% endif %}
       <div class="muted small">{{ book.relative_path }}</div>
     </td>

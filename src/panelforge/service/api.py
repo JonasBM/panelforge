@@ -27,6 +27,7 @@ from ..config import Settings
 from ..detection.review import classify_review
 from ..doctor import run_doctor
 from ..exporters.kfx import KFX_EXPORTER_VERSION
+from ..metadata.cache import MetadataCache
 from ..metadata.providers.mangarr import MangarrClient
 from . import cwa as cwa_service
 from . import editor as editor_service
@@ -714,7 +715,7 @@ def create_app(
                 "reused and no inference is run",
             )
         candidates = db.list_reexport_candidates()
-        projection = build_projection(ctx.settings, db)
+        projection = build_projection(ctx.settings, db, refresh=True)
         selected = []
         failed: list[dict[str, str]] = []
         for book in candidates:
@@ -1161,8 +1162,15 @@ def create_app(
             if lib.automation == "new" and (old is None or old.automation != "new"
                                             or lib.automation_since_ns is None):
                 lib.automation_since_ns = now_ns
+        url_changed = candidate.metadata.mangarr_url != ctx.settings.metadata.mangarr_url
         candidate.save()
         db.sync_libraries(candidate.libraries)
+        if url_changed:
+            try:
+                MetadataCache(candidate.metadata_cache_path).clear_provider("mangarr")
+            except OSError:
+                log.warning("could not invalidate Mangarr metadata cache")
+            db.clear_series_links()
         ctx.settings = candidate
         app.state.ctx.settings = candidate
         return {"settings": api_settings_get()}
@@ -1900,7 +1908,7 @@ def create_app(
         action = str(form.get("bulk_action") or "queue")
         scope = str(form.get("scope") or "page")
         return_to = safe_return(str(form.get("return_to") or ""), "/library")
-        projection = build_projection(ctx.settings, db)
+        projection = build_projection(ctx.settings, db, refresh=True)
         if scope in {"filtered", "all"}:
             library_id = str(form.get("library_id") or "")
             series = str(form.get("series") or "")
@@ -2153,6 +2161,14 @@ def create_app(
                 lib.automation_since_ns = now_ns
         candidate.save()
         db.sync_libraries(candidate.libraries)
+        if (new_key != existing_key
+                or candidate.metadata.mangarr_url != old_mangarr_url):
+            try:
+                MetadataCache(candidate.metadata_cache_path).clear_provider("mangarr")
+            except OSError:
+                log.warning("could not invalidate Mangarr metadata cache")
+        if candidate.metadata.mangarr_url != old_mangarr_url:
+            db.clear_series_links()
         ctx.settings = candidate
         app.state.ctx.settings = candidate
         return redirect(request, "/settings", "settings+saved")
@@ -2187,7 +2203,7 @@ def create_app(
         )
 
     def build_current_plan():
-        return build_publication_plan(ctx.settings, db)
+        return build_publication_plan(ctx.settings, db, refresh=True)
 
     @app.get("/api/series", dependencies=[Depends(_require_read)])
     def api_series(library: str | None = None, q: str | None = None,
@@ -2398,7 +2414,7 @@ def create_app(
                 "bulk+re-export+requires+confirmation",
             )
         candidates = db.list_reexport_candidates()
-        projection = build_projection(ctx.settings, db)
+        projection = build_projection(ctx.settings, db, refresh=True)
         selected = [
             item["logical_id"] for book in candidates
             if (item := find_book_view(projection, int(book["id"])))

@@ -49,6 +49,20 @@
     if (!busy) updateToolbar();
   }
 
+  async function responseError(resp) {
+    const text = await resp.text();
+    let detail = "";
+    try {
+      const data = JSON.parse(text);
+      detail = typeof data?.detail === "string" ? data.detail : "";
+    } catch {}
+    if (detail) return detail;
+    if (text && !text.trim().startsWith("{")) return text.trim();
+    if (resp.status === 409) return "This page changed in another session. Reload before saving again.";
+    if (resp.status === 403) return "Your session does not allow this change. Sign in again.";
+    return `Request failed (HTTP ${resp.status})`;
+  }
+
   function setDirty(value = true) {
     state.dirty = value;
     saveStatus.textContent = value ? "Unsaved changes" : "";
@@ -437,7 +451,7 @@
   async function loadPage(page) {
     if (!writable && state.payload === null) { /* read-only still loads */ }
     const resp = await fetch(`/api/books/${bookId}/editor?page=${page}`);
-    if (!resp.ok) { statusEl.textContent = await resp.text(); return; }
+    if (!resp.ok) { statusEl.textContent = await responseError(resp); return; }
     state.payload = await resp.json();
     state.revision = state.payload.overrides_revision;
     state.panels = normalizePanels(state.payload.page.panels);
@@ -489,7 +503,7 @@
       body: JSON.stringify(payload),
     });
     if (!resp.ok) {
-      saveStatus.textContent = `Save failed: ${await resp.text()}`;
+      saveStatus.textContent = `Save failed: ${await responseError(resp)}`;
       return;
     }
     const data = await resp.json();
@@ -508,7 +522,7 @@
       method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify({ revision: state.revision, queue_export: false }),
     });
-    if (!resp.ok) { saveStatus.textContent = `Reset failed: ${await resp.text()}`; return; }
+    if (!resp.ok) { saveStatus.textContent = `Reset failed: ${await responseError(resp)}`; return; }
     await loadPage(Number(pageInput.value));
     saveStatus.textContent = "Reset to automatic detection";
   };
@@ -519,7 +533,7 @@
       method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
       body: JSON.stringify({ revision: state.revision, queue_export: false, confirm: true }),
     });
-    if (!resp.ok) { saveStatus.textContent = `Approve failed: ${await resp.text()}`; return; }
+    if (!resp.ok) { saveStatus.textContent = `Approve failed: ${await responseError(resp)}`; return; }
     const data = await resp.json(); state.revision = data.revision;
     saveStatus.textContent = "Whole book approved; re-export when ready";
   };
@@ -530,7 +544,7 @@
     const resp = await fetch(`/api/books/${bookId}/editor/build-candidates`, {
       method: "POST", headers: { "X-CSRF-Token": csrfToken },
     });
-    if (!resp.ok) { saveStatus.textContent = `Candidate build failed: ${await resp.text()}`; return; }
+    if (!resp.ok) { saveStatus.textContent = `Candidate build failed: ${await responseError(resp)}`; return; }
     await loadPage(Number(pageInput.value));
     saveStatus.textContent = "Detector candidates cached";
   };

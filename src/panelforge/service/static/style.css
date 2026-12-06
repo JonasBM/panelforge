@@ -142,6 +142,9 @@ tbody tr:last-child td { border-bottom: 0; }
   margin-bottom: 10px; padding: 10px; background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--radius); }
 .bulk-bar .muted { flex: 1 1 260px; }
+.action-counts { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.action-counts span { white-space: nowrap; }
+.action-counts strong { color: var(--ink); }
 .danger-zone { margin-top: 16px; padding: 12px; border: 1px solid #fecaca; border-radius: var(--radius);
   background: #fff7f7; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 
@@ -332,3 +335,13 @@ tbody tr:last-child td { border-bottom: 0; }
   .scope-picker label { white-space: nowrap; }
 }
 .actions-cell form { display: inline-block; margin: 0; }
+
+/* Collapsible mobile filter drawers */
+.filters-drawer { margin: 0 0 14px; }
+.filters-drawer > summary { display: none; }
+@media (max-width: 760px) {
+  .filters-drawer > summary { display: flex; align-items: center; cursor: pointer;
+    font-weight: 700; padding: 9px 12px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: var(--radius); }
+  .filters-drawer .filter-bar { margin: 8px 0 0; }
+}

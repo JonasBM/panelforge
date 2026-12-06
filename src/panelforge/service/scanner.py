@@ -15,6 +15,7 @@ from ..errors import InputError
 from ..metadata.config import MetadataConfig
 from ..metadata.enrich import resolve_metadata
 from ..metadata.filenames import parse_filename
+from ..organization.mangarr import load_series_details
 from .db import Database
 from .publications import queue_automatic
 from .settings import LibraryConfig, ServiceSettings
@@ -219,6 +220,32 @@ def scan_once(settings: ServiceSettings, db: Database, *, enqueue: bool = True) 
                              f"source archive missing: {book['relative_path']}",
                              book_id=book["id"])
 
+        automation_uses_provider = bool(
+            enqueue and settings.automation_enabled
+            and any(lib.enabled and lib.automation != "manual"
+                    for lib in settings.libraries)
+        )
+        if (settings.metadata.enabled and settings.metadata.mangarr_url
+                and settings.metadata.mangarr_api_key
+                and not automation_uses_provider):
+            try:
+                series_names = set(db.list_series_names())
+                aliases = {
+                    row["alias"]: row["canonical"]
+                    for row in db.list_series_aliases()
+                    if row.get("alias") and row.get("canonical")
+                }
+                load_series_details(
+                    settings, db, series_names,
+                    provider_ids=db.list_series_provider_ids(),
+                    series_aliases=aliases,
+                    refresh=True,
+                )
+            except Exception as exc:
+                # Provider freshness is best-effort; discovery/scanning remains
+                # valid and the stale cache is preferable to a failed scan.
+                summary.errors.append(f"metadata provider refresh failed: {exc}")
+                log.warning("metadata provider refresh failed: %s", exc)
         if enqueue and settings.automation_enabled:
             try:
                 summary.queued = queue_automatic(

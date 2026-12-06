@@ -83,6 +83,14 @@ class MetadataCache:
             )
             conn.commit()
 
+    def clear_provider(self, provider: str) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM cache_entries WHERE provider=?", (provider,)
+            )
+            conn.commit()
+            return int(cur.rowcount or 0)
+
     def clear_expired(self, *, max_age_seconds: float = 30 * 86400) -> int:
         cutoff = time.time() - max_age_seconds
         with self._connect() as conn:

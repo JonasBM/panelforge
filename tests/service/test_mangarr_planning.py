@@ -201,3 +201,26 @@ def test_mangarr_provider_unavailable(env):
     settings = _settings(env, "http://127.0.0.1:9")
     data = load_series_details(settings, env.db, {"Hunter x Hunter"})
     assert data.state in {"provider_unavailable", "auth_failed"}
+
+
+def test_mangarr_membership_cache_refresh_bypasses_fresh_cache(env, mangarr_api):
+    _Handler.series = [{
+        "id": 2, "title": "Hunter x Hunter", "folder_name": "Hunter x Hunter",
+    }]
+    _Handler.detail = {"id": 2, "title": "Hunter x Hunter", "chapters": []}
+    settings = _settings(env, mangarr_api)
+    first = load_series_details(settings, env.db, {"Hunter x Hunter"})
+    assert first.for_series("Hunter x Hunter")[1] == "membership_unavailable"
+
+    _Handler.detail = {
+        "id": 2, "title": "Hunter x Hunter",
+        "chapters": [{"number": 1.0, "volume": 1, "title": ""}],
+    }
+    cached = load_series_details(settings, env.db, {"Hunter x Hunter"})
+    assert cached.for_series("Hunter x Hunter")[1] == "membership_unavailable"
+    refreshed = load_series_details(
+        settings, env.db, {"Hunter x Hunter"}, refresh=True
+    )
+    detail, state = refreshed.for_series("Hunter x Hunter")
+    assert state == "matched"
+    assert detail is not None and detail["chapters"]

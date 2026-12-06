@@ -205,3 +205,13 @@ def test_editor_mutations_reject_cross_origin_and_unconfirmed_book_approval(env)
         json={"revision": data["overrides_revision"]},
     )
     assert unconfirmed.status_code == 400
+
+
+def test_editor_errors_are_formatted_for_operators(env):
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[2] /
+            "src/panelforge/service/static/editor.js").read_text()
+    assert "async function responseError" in text
+    assert "Save failed: ${await resp.text()}" not in text
+    assert "Request failed (HTTP" in text

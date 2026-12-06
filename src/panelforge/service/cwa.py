@@ -98,8 +98,11 @@ def _ready(settings: ServiceSettings) -> dict[str, Any] | None:
         age_hours = (datetime.now(UTC) - checked_at).total_seconds() / 3600
     except (TypeError, ValueError):
         return None
-    if age_hours < 0 or age_hours > settings.cwa.readiness_max_age_hours:
+    if age_hours < 0:
+        # A future timestamp is not a valid readiness record.
         return None
+    data["_checked_age_hours"] = age_hours
+    data["_stale"] = age_hours > settings.cwa.readiness_max_age_hours
     return data
 
 
@@ -109,6 +112,11 @@ def readiness(settings: ServiceSettings) -> dict[str, Any]:
         "exchange_dir": str(_exchange(settings)),
         "exchange_exists": _exchange(settings).is_dir(),
         "adapter_ready": ready is not None,
+        "adapter_stale": bool(ready and ready.get("_stale")),
+        "readiness_age_hours": (
+            round(float(ready.get("_checked_age_hours") or 0), 1) if ready else None
+        ),
+        "readiness_max_age_hours": settings.cwa.readiness_max_age_hours,
         "adapter": ready or {},
         "plugin_asset_version": PLUGIN_VERSION,
         "adapter_asset_version": ADAPTER_VERSION,
@@ -294,9 +302,26 @@ def _matching_confirmations(
             continue
         if _confirmation_matches(data, kfx_sha256, logical_id):
             matches.append((candidate_id, data))
-        elif _confirmation_conflicts(data, kfx_sha256, logical_id):
-            conflicts.append((candidate_id, data))
+        # A confirmation for the same byte-identical KFX but a different
+        # logical publication is unrelated. Only a conflict at the current
+        # request path is unsafe.
     return matches, conflicts
+
+
+def _archive_errors_for_revision(
+    settings: ServiceSettings, kfx_sha256: str, logical_id: str
+) -> None:
+    """Archive matching old errors before an explicit uncertain recovery."""
+    destination = (_panelforge_dir(settings) / "resolved" /
+                   datetime.now(UTC).strftime("%Y%m%dT%H%M%S"))
+    for request_id, data in _error_index(settings):
+        if _error_matches(data, kfx_sha256, logical_id, allow_missing_kfx=False):
+            source = _error_path(settings, request_id)
+            try:
+                destination.mkdir(parents=True, exist_ok=True)
+                os.replace(source, destination / source.name)
+            except OSError:
+                pass
 
 
 def _matching_errors(
@@ -396,6 +421,7 @@ def submit_book(
     cover_extension: str,
     metadata: BookMetadata,
     force_redeliver: bool = False,
+    force_uncertain: bool = False,
 ) -> dict[str, Any] | None:
     if not settings.cwa.enabled:
         return None
@@ -413,10 +439,37 @@ def submit_book(
     same_revision = bool(existing and existing.get("kfx_sha256") == digest)
     existing_request_id = _request_id_for_record(existing) if same_revision and existing else ""
     request_id = existing_request_id or _request_id(logical_id, digest)
-    if existing and existing.get("status") == "uncertain" and not same_revision:
+    if (existing and existing.get("status") == "uncertain"
+            and not (same_revision and force_uncertain)):
+        # An explicit recovery may only re-evaluate the same KFX revision.
+        confirmed = _confirm_from_feedback(
+            settings, db, book_id=book_id, kfx_sha256=digest,
+            logical_id=logical_id, request_id=request_id,
+        )
+        if confirmed is not None:
+            return confirmed
         raise CwaError("CWA handoff is uncertain and must be reconciled before resubmission")
 
-    if same_revision and existing:
+    uncertain_recovery = bool(
+        same_revision and force_uncertain and existing
+        and existing.get("status") == "uncertain"
+    )
+    if uncertain_recovery:
+        confirmed = _confirm_from_feedback(
+            settings, db, book_id=book_id, kfx_sha256=digest,
+            logical_id=logical_id, request_id=request_id,
+        )
+        if confirmed is not None:
+            return confirmed
+        # The adapter refuses a request whose attempt state is uncertain.
+        # A one-off reconciliation identity gets a clean attempt while the
+        # confirmation remains matched by logical ID and KFX SHA-256.
+        request_id = (
+            f"{logical_id}-{digest}-recover-{uuid.uuid4().hex[:12]}"
+        )
+        _archive_errors_for_revision(settings, digest, logical_id)
+
+    if same_revision and existing and not uncertain_recovery:
         status = str(existing.get("status") or "")
         if status == "confirmed":
             return {
@@ -429,8 +482,6 @@ def submit_book(
         )
         if confirmed is not None:
             return confirmed
-        if status == "uncertain":
-            raise CwaError("CWA handoff is uncertain and must be reconciled before resubmission")
         errors = _matching_errors(
             settings, digest, logical_id, request_id=request_id,
         )
@@ -654,6 +705,50 @@ def _retry_submitted(settings: ServiceSettings, db: Database,
     except Exception as exc:
         db.mark_cwa_failed(int(book["id"]), str(exc))
         return False
+
+
+def recover_uncertain(settings: ServiceSettings, db: Database,
+                      book_id: int) -> dict[str, Any]:
+    """Explicitly re-evaluate one uncertain publication through the adapter.
+
+    This is an operator action, never automatic. The CWA adapter still decides
+    whether the existing record matches or a new import is required.
+    """
+    if not settings.cwa.enabled:
+        raise CwaError("CWA integration is disabled")
+    if _ready(settings) is None:
+        raise CwaError("CWA adapter readiness check has not passed")
+    record = db.get_cwa_handoff(book_id)
+    if not record or record.get("status") != "uncertain":
+        raise CwaError(f"book {book_id} does not have an uncertain CWA handoff")
+    book = db.get_book(book_id)
+    if book is None:
+        raise CwaError(f"book {book_id} does not exist")
+    rel = str(book.get("output_relpath") or "")
+    if not rel:
+        raise CwaError("published output is missing for recovery")
+    kfx = settings.output_dir / rel
+    opf = kfx.with_suffix(".opf")
+    cover = None
+    extension = ""
+    for ext in ("jpg", "png", "gif", "webp"):
+        candidate = kfx.with_name(kfx.stem + f".cover.{ext}")
+        if candidate.is_file():
+            cover = candidate
+            extension = ext
+            break
+    metadata_data = db.get_book_metadata(book_id)
+    if not kfx.is_file() or not opf.is_file() or cover is None or not metadata_data:
+        raise CwaError("published output sidecars are incomplete for recovery")
+    result = submit_book(
+        settings, db, book=book, kfx=kfx, opf_bytes=opf.read_bytes(),
+        cover_bytes=cover.read_bytes(), cover_extension=extension,
+        metadata=BookMetadata.from_dict(metadata_data),
+        force_redeliver=True, force_uncertain=True,
+    )
+    if result is None:
+        raise CwaError("CWA integration is disabled")
+    return result
 
 
 def submit_completed(settings: ServiceSettings, db: Database) -> dict[str, Any]:
