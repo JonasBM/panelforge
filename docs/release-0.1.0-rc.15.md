@@ -125,6 +125,10 @@ correctness fixes.
 
 ## 7. Assets
 
+> Superseded: the adapter shipped with this release (`1.0.0`) had a strict
+> post-import title comparison. Use the corrected `1.0.1` adapter from
+> `docs/release-0.1.0-rc.16.md`.
+
 The CWA asset version remains `1.0.0`; the fix is in PanelForge's outbox and
 reconciliation layer and remains compatible with the RC13/RC14 assets.
 

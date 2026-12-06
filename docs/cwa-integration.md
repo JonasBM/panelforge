@@ -24,7 +24,7 @@ PanelForge /exchange               CWA /cwa-book-ingest/panelforge
 The administrator installs two independent, versioned assets on the CWA side:
 
 1. `PanelForgeMetadataReader-1.0.0.zip` — a Calibre metadata-reader plugin.
-2. `panelforge_cwa_adapter-1.0.0.py` — a `CWA_INGEST_PROCESSOR_CMD` adapter.
+2. `panelforge_cwa_adapter-1.0.1.py` — a `CWA_INGEST_PROCESSOR_CMD` adapter.
 
 PanelForge does **not** install either asset, does not read or write CWA
 configuration, does not open CWA/Calibre databases and does not write the
@@ -58,10 +58,18 @@ For a PanelForge request:
 6. Persist attempt state before delegation.
 7. Delegate the KFX to the original CWA processor with the original locking and
    exit-code behavior.
-8. Re-read the library and require exactly one matching logical/source
-   identifier, the expected title, series, series index, identifiers and KFX
-   SHA-256.
-9. Write a durable confirmation or an uncertain/error record.
+8. Re-read the library and validate the imported or existing record with one
+   shared identity function:
+   - exactly one unique logical identifier;
+   - matching KFX SHA-256;
+   - matching source/logical/volume and required immutable identifiers;
+   - matching series and series index.
+   Title, authors, description, publisher and cover are display metadata and
+   may be legitimately enriched by CWA's automatic metadata fetching. They are
+   not required to match the original OPF after import.
+9. Use the same identity validation for the existing-record reconciliation path
+   and the first-import path. Write a durable confirmation or an
+   uncertain/error record.
 
 The adapter uses a local `flock` in addition to CWA's serialized watcher. It
 never writes Calibre metadata or formats itself.
@@ -74,7 +82,7 @@ never writes Calibre metadata or formats itself.
 version and `checked_at` timestamp. PanelForge rejects the file if:
 
 - it is missing or `ready` is false;
-- the adapter version is not the expected version;
+- the adapter version is not `1.0.1`;
 - the plugin version is not the expected version;
 - `checked_at` is missing, malformed, or in the future.
 
@@ -155,6 +163,9 @@ pending → submitted → confirmed
 - Changed KFX bytes for the same logical id are rejected as a conflict.
 - Multiple matching identifiers and title/author collisions stop automatic
   import.
+- An existing logical record with the same KFX must still pass the same
+  immutable identity/series/index/identifier validation before confirmation.
+  Title/author enrichment does not block it; identity changes do.
 - The reconciliation loop retries `pending`/`submitted` records after the
   configured interval using the same request ID. `uncertain` and `failed`
   records are not automatically resubmitted; a matching confirmation can still
@@ -215,7 +226,7 @@ required beyond its existing ingest mapping. Install the assets on the CWA side:
 
 ```text
 /config/panelforge-assets/PanelForgeMetadataReader-1.0.0.zip
-/config/panelforge-assets/panelforge_cwa_adapter-1.0.0.py
+/config/panelforge-assets/panelforge_cwa_adapter-1.0.1.py
 ```
 
 Persistent installation, in the CWA console as the runtime user (`abc`, which
@@ -227,7 +238,7 @@ with `s6-setuidgid abc`):
 HOME=/config /app/calibre/calibre-customize -a \
   /config/panelforge-assets/PanelForgeMetadataReader-1.0.0.zip
 HOME=/config /app/calibre/calibre-customize -l
-chmod 0755 /config/panelforge-assets/panelforge_cwa_adapter-1.0.0.py
+chmod 0755 /config/panelforge-assets/panelforge_cwa_adapter-1.0.1.py
 ```
 
 `HOME=/config` makes Calibre persist the plugin in the container's
@@ -241,13 +252,13 @@ access to `/config` or the Calibre configuration.
 Set the CWA container variable:
 
 ```text
-CWA_INGEST_PROCESSOR_CMD=/config/panelforge-assets/panelforge_cwa_adapter-1.0.0.py
+CWA_INGEST_PROCESSOR_CMD=/config/panelforge-assets/panelforge_cwa_adapter-1.0.1.py
 ```
 
 Then run the readiness check once:
 
 ```sh
-HOME=/config /config/panelforge-assets/panelforge_cwa_adapter-1.0.0.py --self-check
+HOME=/config /config/panelforge-assets/panelforge_cwa_adapter-1.0.1.py --self-check
 ```
 
 In PanelForge Settings → CWA integration, set the exchange directory and enable

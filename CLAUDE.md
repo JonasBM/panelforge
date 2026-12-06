@@ -14,6 +14,15 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC16 CWA identity fix (2026-12-06):** adapter `1.0.1` uses one shared
+  imported-identity validator for first import and existing-record
+  reconciliation: unique logical ID, KFX checksum, immutable source/volume
+  identifiers, series and series index. CWA title/author/description/cover
+  enrichment is allowed. Pre-import OPF/request integrity remains strict.
+  Tested with actual CWA automatic metadata fetching and a deterministic
+  provider; first import confirms without recovery, while wrong series/index,
+  missing identifiers, checksum conflicts and duplicate logical records are
+  blocked. See `docs/release-0.1.0-rc.16.md`.
 - **RC15 unified publication Library (2026-12-06):** Library is now the
   primary series-first publication interface (cover grid plus compact list),
   with Publications, Source archives, Exceptions and Series settings per

@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 SCHEMA = "panelforge.cwa-request"
 CONFIRM_SCHEMA = "panelforge.cwa-confirmation"
 ERROR_SCHEMA = "panelforge.cwa-error"
@@ -111,10 +111,13 @@ def _request_for(filepath: Path) -> tuple[Path | None, dict | None]:
         raise RuntimeError(f"cannot read request {path}: {exc}") from exc
     if data.get("schema") != SCHEMA:
         raise RuntimeError("request schema mismatch")
+    declared = str(data.get("request_id") or "")
+    if declared and declared != request_id:
+        raise RuntimeError("request id does not match the delivered filename")
     return path, data
 
 
-def _valid_request(filepath: Path, request: dict) -> tuple[Path, Path, Path]:
+def _valid_request(filepath: Path, request: dict) -> tuple[Path, Path, Path, dict]:
     kfx = _under(EXCHANGE, str(request.get("kfx") or ""))
     opf = _under(EXCHANGE, str(request.get("opf") or ""))
     cover = _under(EXCHANGE, str(request.get("cover") or ""))
@@ -152,7 +155,7 @@ def _valid_request(filepath: Path, request: dict) -> tuple[Path, Path, Path]:
     for key, value in expected_ids.items():
         if opf_meta["identifiers"].get(key) != value:
             raise RuntimeError(f"OPF identifier {key} does not match the request")
-    return kfx, opf, cover
+    return kfx, opf, cover, opf_meta
 
 
 def _opf_metadata(path: Path) -> dict:
@@ -194,6 +197,76 @@ def _opf_metadata(path: Path) -> dict:
         "series_index": series_index,
         "identifiers": identifiers,
     }
+
+
+def _float_or_none(value) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _required_identifiers(request: dict, opf_meta: dict) -> dict[str, str]:
+    required = {
+        str(key).casefold(): str(value)
+        for key, value in ((request.get("metadata") or {}).get("identifiers") or {}).items()
+        if value is not None
+    }
+    for key in (
+        "panelforge", "panelforge-logical", "panelforge-sha256",
+        "panelforge-volume", "panelforge-chapter", "panelforge-edition",
+    ):
+        value = (opf_meta.get("identifiers") or {}).get(key)
+        if value:
+            required[key] = str(value)
+    logical = str(request.get("logical_id") or "")
+    if logical:
+        required["panelforge-logical"] = logical
+    return required
+
+
+def _validate_imported_identity(request: dict, book: dict, opf_meta: dict) -> None:
+    """Validate immutable identity shared by first import and reconciliation.
+
+    Display-only fields (title, authors, description, publisher, cover) may be
+    enriched by CWA. Logical/source identity, series/index, required
+    identifiers and KFX bytes must remain stable.
+    """
+    request_id = str(request.get("request_id") or "")
+    logical = str(request.get("logical_id") or "")
+    if not logical:
+        raise RuntimeError(f"request {request_id} has no logical identifier")
+    actual_ids = _identifiers(book)
+    if actual_ids.get("panelforge-logical", "").casefold() != logical.casefold():
+        raise RuntimeError("logical identifier is missing or does not match")
+
+    required = _required_identifiers(request, opf_meta)
+    for key, value in required.items():
+        if key == "panelforge-logical":
+            continue
+        if actual_ids.get(key) != value:
+            raise RuntimeError(f"immutable identifier {key} is missing or does not match")
+
+    expected_sha = str(request.get("kfx_sha256") or "")
+    actual_sha = _kfx_sha(book)
+    if not expected_sha or actual_sha != expected_sha:
+        raise RuntimeError("KFX checksum does not match the imported record")
+
+    if not str(book.get("title") or "").strip():
+        raise RuntimeError("imported record has no display title")
+
+    metadata = request.get("metadata") or {}
+    expected_series = str(metadata.get("series") or "")
+    actual_series = str(book.get("series") or "")
+    if actual_series != expected_series:
+        raise RuntimeError("imported series does not match the request")
+
+    expected_index = _float_or_none(metadata.get("series_index"))
+    actual_index = _float_or_none(book.get("series_index"))
+    if expected_index != actual_index:
+        raise RuntimeError("imported series index does not match the request")
 
 
 def _calibredb_books() -> list[dict]:
@@ -324,7 +397,7 @@ def _handle_exchange(filepath: Path) -> int:
     state = _request_state(request_id) or {}
     attempts = int(state.get("attempts") or 0) + 1
     try:
-        _valid_request(filepath, request)
+        _kfx, _opf, _cover, opf_meta = _valid_request(filepath, request)
     except Exception as exc:
         _error(request_id, request, str(exc), uncertain=False)
         return 1
@@ -339,13 +412,15 @@ def _handle_exchange(filepath: Path) -> int:
         return 1
     if id_matches:
         book = id_matches[0]
-        if _kfx_sha(book) == str(request.get("kfx_sha256")):
-            _confirm(request_id, request, book)
-            _attempt(request_id, {"state": "confirmed", "attempts": attempts, "updated_at": _now()})
-            return 0
-        _error(request_id, request, "logical book already exists with a different KFX revision", uncertain=True)
-        _attempt(request_id, {"state": "conflict", "attempts": attempts, "updated_at": _now()})
-        return 1
+        try:
+            _validate_imported_identity(request, book, opf_meta)
+        except RuntimeError as exc:
+            _error(request_id, request, str(exc), uncertain=True)
+            _attempt(request_id, {"state": "conflict", "attempts": attempts, "updated_at": _now()})
+            return 1
+        _confirm(request_id, request, book)
+        _attempt(request_id, {"state": "confirmed", "attempts": attempts, "updated_at": _now()})
+        return 0
     if title_matches:
         _error(
             request_id, request,
@@ -378,37 +453,11 @@ def _handle_exchange(filepath: Path) -> int:
         _attempt(request_id, {"state": "uncertain", "attempts": attempts, "updated_at": _now()})
         return 1
     book = id_matches[0]
-    actual_sha = _kfx_sha(book)
-    expected_sha = str(request.get("kfx_sha256") or "")
-    metadata = request.get("metadata") or {}
-    title = str(book.get("title") or "")
-    if actual_sha != expected_sha:
-        _error(request_id, request, "imported KFX checksum differs", uncertain=True)
-        return 1
-    if title != str(metadata.get("title") or title):
-        _error(request_id, request, "imported title does not match request", uncertain=True)
-        return 1
-    expected_ids = {
-        str(k).casefold(): str(v)
-        for k, v in (metadata.get("identifiers") or {}).items()
-        if v is not None
-    }
-    actual_ids = _identifiers(book)
-    for key, value in expected_ids.items():
-        if actual_ids.get(key) != value:
-            _error(request_id, request, f"imported identifier {key} does not match request", uncertain=True)
-            return 1
-    expected_series = str(metadata.get("series") or "")
-    if expected_series and str(book.get("series") or "") != expected_series:
-        _error(request_id, request, "imported series does not match request", uncertain=True)
-        return 1
     try:
-        expected_index = float(metadata["series_index"]) if metadata.get("series_index") is not None else None
-        actual_index = float(book["series_index"]) if book.get("series_index") is not None else None
-    except (TypeError, ValueError):
-        expected_index = actual_index = None
-    if expected_index is not None and actual_index != expected_index:
-        _error(request_id, request, "imported series index does not match request", uncertain=True)
+        _validate_imported_identity(request, book, opf_meta)
+    except RuntimeError as exc:
+        _error(request_id, request, str(exc), uncertain=True)
+        _attempt(request_id, {"state": "uncertain", "attempts": attempts, "updated_at": _now()})
         return 1
     _confirm(request_id, request, book)
     _attempt(request_id, {

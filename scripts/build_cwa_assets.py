@@ -14,7 +14,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.0"
+PLUGIN_VERSION = "1.0.0"
+ADAPTER_VERSION = "1.0.1"
+ASSET_VERSION = "1.0.1"
 
 
 def sha256(path: Path) -> str:
@@ -29,19 +31,22 @@ def main() -> int:
     output = ROOT / "dist" / "cwa-assets"
     output.mkdir(parents=True, exist_ok=True)
     plugin_src = ROOT / "src" / "panelforge" / "cwa_plugin" / "metadata_reader"
-    plugin_zip = output / f"PanelForgeMetadataReader-{VERSION}.zip"
+    plugin_zip = output / f"PanelForgeMetadataReader-{PLUGIN_VERSION}.zip"
     with zipfile.ZipFile(plugin_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for name in ("__init__.py", "plugin-import-name-panel_forge_metadata_reader.txt"):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             zf.writestr(info, (plugin_src / name).read_bytes())
-    adapter = output / f"panelforge_cwa_adapter-{VERSION}.py"
+    adapter = output / f"panelforge_cwa_adapter-{ADAPTER_VERSION}.py"
+    for stale in output.glob("panelforge_cwa_adapter-*.py"):
+        if stale.name != adapter.name:
+            stale.unlink()
     shutil.copy2(ROOT / "cwa_assets" / "panelforge_cwa_adapter.py", adapter)
     adapter.chmod(0o755)
     manifest = {
         "schema": "panelforge.cwa-assets",
-        "version": VERSION,
+        "version": ASSET_VERSION,
         "assets": {
             plugin_zip.name: {
                 "sha256": sha256(plugin_zip),
