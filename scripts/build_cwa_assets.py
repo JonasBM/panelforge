@@ -15,8 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_VERSION = "1.0.0"
-ADAPTER_VERSION = "1.0.1"
-ASSET_VERSION = "1.0.1"
+ADAPTER_VERSION = "1.0.2"
+ASSET_VERSION = "1.0.2"
 
 
 def sha256(path: Path) -> str:

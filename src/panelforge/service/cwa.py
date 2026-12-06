@@ -29,7 +29,7 @@ REQUEST_SCHEMA = "panelforge.cwa-request"
 CONFIRM_SCHEMA = "panelforge.cwa-confirmation"
 ERROR_SCHEMA = "panelforge.cwa-error"
 READY_SCHEMA = "panelforge.cwa-adapter-ready"
-ADAPTER_VERSION = "1.0.1"
+ADAPTER_VERSION = "1.0.2"
 PLUGIN_VERSION = "1.0.0"
 log = logging.getLogger("panelforge.cwa")
 

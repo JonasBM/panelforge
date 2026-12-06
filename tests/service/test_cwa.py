@@ -18,7 +18,7 @@ def _enable_cwa(env) -> CwaConfig:
     from datetime import UTC, datetime
     (exchange / ".panelforge" / "adapter-ready.json").write_text(json.dumps({
         "schema": cwa.READY_SCHEMA,
-        "version": "1.0.1",
+        "version": "1.0.2",
         "plugin_version": "1.0.0",
         "ready": True,
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),

@@ -17,11 +17,12 @@ import os
 import re
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 SCHEMA = "panelforge.cwa-request"
 CONFIRM_SCHEMA = "panelforge.cwa-confirmation"
 ERROR_SCHEMA = "panelforge.cwa-error"
@@ -227,13 +228,8 @@ def _required_identifiers(request: dict, opf_meta: dict) -> dict[str, str]:
     return required
 
 
-def _validate_imported_identity(request: dict, book: dict, opf_meta: dict) -> None:
-    """Validate immutable identity shared by first import and reconciliation.
-
-    Display-only fields (title, authors, description, publisher, cover) may be
-    enriched by CWA. Logical/source identity, series/index, required
-    identifiers and KFX bytes must remain stable.
-    """
+def _validate_immutable_identity(request: dict, book: dict, opf_meta: dict) -> None:
+    """Validate identity that CWA enrichment must never change."""
     request_id = str(request.get("request_id") or "")
     logical = str(request.get("logical_id") or "")
     if not logical:
@@ -257,16 +253,103 @@ def _validate_imported_identity(request: dict, book: dict, opf_meta: dict) -> No
     if not str(book.get("title") or "").strip():
         raise RuntimeError("imported record has no display title")
 
+
+def _catalog_mismatches(request: dict, book: dict) -> list[str]:
     metadata = request.get("metadata") or {}
     expected_series = str(metadata.get("series") or "")
     actual_series = str(book.get("series") or "")
-    if actual_series != expected_series:
-        raise RuntimeError("imported series does not match the request")
-
     expected_index = _float_or_none(metadata.get("series_index"))
     actual_index = _float_or_none(book.get("series_index"))
+    mismatches = []
+    if actual_series != expected_series:
+        mismatches.append("series")
     if expected_index != actual_index:
-        raise RuntimeError("imported series index does not match the request")
+        mismatches.append("series_index")
+    return mismatches
+
+
+def _validate_imported_identity(request: dict, book: dict, opf_meta: dict) -> None:
+    """Full post-import validation after any authoritative catalog correction."""
+    _validate_immutable_identity(request, book, opf_meta)
+    mismatches = _catalog_mismatches(request, book)
+    if mismatches:
+        labels = ["series index" if item == "series_index" else item
+                  for item in mismatches]
+        raise RuntimeError(
+            "imported " + " and ".join(labels) + " do not match the request"
+        )
+
+
+def _calibredb_set_catalog(book_id: int, *, series: str | None,
+                           series_index: float | None) -> None:
+    fields = []
+    if series is not None:
+        fields.extend(["--field", f"series:{series}"])
+    if series_index is not None:
+        fields.extend(["--field", f"series_index:{format(series_index, 'g')}"])
+    if not fields:
+        return
+    command = [
+        CALIBREDB, "set_metadata", str(book_id),
+        "--library-path", str(LIBRARY), *fields,
+    ]
+    last_error = ""
+    for attempt in range(3):
+        result = subprocess.run(
+            command, text=True, capture_output=True, env=_calibre_env(),
+        )
+        if result.returncode == 0:
+            return
+        last_error = (result.stderr or result.stdout or "").strip()
+        if "database is locked" not in last_error.casefold() or attempt == 2:
+            break
+        time.sleep(0.5)
+    raise RuntimeError(f"calibredb metadata correction failed: {last_error}")
+
+
+def _correct_catalog_identity(request: dict, book: dict, opf_meta: dict) -> dict:
+    """Correct only authoritative series/index after immutable identity passes.
+
+    The adapter holds its exchange lock for the whole invocation. CWA owns the
+    library ingestion lock; calibredb is used for the supported metadata update,
+    followed by a fresh read and full validation.
+    """
+    _validate_immutable_identity(request, book, opf_meta)
+    mismatches = _catalog_mismatches(request, book)
+    if not mismatches:
+        return book
+    metadata = request.get("metadata") or {}
+    expected_series = str(metadata.get("series") or "")
+    expected_index = _float_or_none(metadata.get("series_index"))
+    if "series" in mismatches and not expected_series:
+        raise RuntimeError("refusing to clear an enriched series without authoritative series")
+    if "series_index" in mismatches and expected_index is None:
+        raise RuntimeError("refusing to clear an enriched series index without authoritative index")
+
+    print(
+        "PanelForge adapter: correcting authoritative catalog fields "
+        f"for book {book.get('id')}: {', '.join(mismatches)}",
+        file=sys.stderr,
+    )
+    _calibredb_set_catalog(
+        int(book.get("id") or 0),
+        series=expected_series if "series" in mismatches else None,
+        series_index=expected_index if "series_index" in mismatches else None,
+    )
+    books = _calibredb_books()
+    _, matches, _ = _matches(request, books)
+    if len(matches) != 1:
+        raise RuntimeError("catalog correction did not leave exactly one logical record")
+    corrected = matches[0]
+    _validate_imported_identity(request, corrected, opf_meta)
+    return corrected
+
+
+def _validate_or_correct_imported(request: dict, book: dict, opf_meta: dict) -> dict:
+    _validate_immutable_identity(request, book, opf_meta)
+    if _catalog_mismatches(request, book):
+        return _correct_catalog_identity(request, book, opf_meta)
+    return book
 
 
 def _calibredb_books() -> list[dict]:
@@ -413,7 +496,7 @@ def _handle_exchange(filepath: Path) -> int:
     if id_matches:
         book = id_matches[0]
         try:
-            _validate_imported_identity(request, book, opf_meta)
+            book = _validate_or_correct_imported(request, book, opf_meta)
         except RuntimeError as exc:
             _error(request_id, request, str(exc), uncertain=True)
             _attempt(request_id, {"state": "conflict", "attempts": attempts, "updated_at": _now()})
@@ -454,7 +537,7 @@ def _handle_exchange(filepath: Path) -> int:
         return 1
     book = id_matches[0]
     try:
-        _validate_imported_identity(request, book, opf_meta)
+        book = _validate_or_correct_imported(request, book, opf_meta)
     except RuntimeError as exc:
         _error(request_id, request, str(exc), uncertain=True)
         _attempt(request_id, {"state": "uncertain", "attempts": attempts, "updated_at": _now()})
