@@ -49,11 +49,22 @@ The default policy is volume-first:
    `overlap_unresolved`, and it cannot be queued. Decimal numbering alone never
    drops a source.
 5. Unknown volume assignments remain standalone chapters and are marked
-   ambiguous. Specials/extras are standalone; a volume number is never assumed
-   to equal a chapter number. A special edition booklet keeps its parent series
-   and distinct volume/special identity.
-6. A per-series chapter-first policy is supported; it selects chapters instead
-   of volume archives and reports the unselected volume archives.
+   ambiguous under strict volume-first. Specials/extras are standalone; a
+   volume number is never assumed to equal a chapter number. A special edition
+   booklet keeps its parent series and distinct volume/special identity.
+6. Per-series publication modes:
+   - `volume` (default): strict volume-first as above. Unmapped chapters are
+     ambiguous and blocked.
+   - `mixed`: selects physical volume archives, suppresses chapters covered by
+     those volumes, and publishes every remaining chapter standalone. It does
+     not synthesize virtual volumes. This is intended for ongoing series where
+     recent chapters are not yet collected into volumes.
+   - `chapter`: publishes every chapter standalone (and reports volume archives
+     as unselected), intended for chapter-only/webtoon series or when chapter
+     releases are preferred.
+   The mode is stored in `series_settings.publication_mode` and used by the
+   planner, Library, queue authority and scanner automation. Saving an
+   unrelated review-policy or alias change preserves the mode.
 7. Series aliases are applied from existing library settings; verified provider
    identifiers are used ahead of title matching, and normalized folder/title
    matching handles punctuation variants without fuzzy merging of distinct

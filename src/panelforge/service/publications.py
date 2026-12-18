@@ -376,6 +376,7 @@ def build_current_plan(settings: ServiceSettings, db: Database,
             refresh=refresh,
         ),
         chapter_first=db.chapter_first_series(),
+        publication_modes=db.series_publication_modes(),
     )
 
 

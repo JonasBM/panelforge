@@ -89,7 +89,7 @@
       <a class="strong-link" href="{{ href }}">{{ row.series }}</a>
       <div class="muted small">{{ row.library_id }}</div>
     </td>
-    <td class="col-mode">{{ badge('info' if row.mode == 'chapter' else 'muted', 'chapter-first' if row.mode == 'chapter' else 'volume-first') }}</td>
+    <td class="col-mode">{{ badge('info' if row.mode == 'chapter' else 'warn' if row.mode == 'mixed' else 'muted', 'chapter-first' if row.mode == 'chapter' else 'mixed' if row.mode == 'mixed' else 'volume-first') }}</td>
     <td class="num">{{ row.publications }}</td>
     <td class="num">{{ row.ready }}</td>
     <td class="num">{{ row.blocked }}</td>

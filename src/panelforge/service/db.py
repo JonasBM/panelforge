@@ -630,16 +630,19 @@ class Database:
     ) -> None:
         with self.transaction() as conn:
             row = conn.execute(
-                "SELECT alias_of FROM series_settings WHERE library_id=? AND series=?",
+                "SELECT alias_of, publication_mode FROM series_settings "
+                "WHERE library_id=? AND series=?",
                 (library_id, series),
             ).fetchone()
             alias_of = row["alias_of"] if row else None
-            if policy or alias_of:
+            mode = str(row["publication_mode"]) if row else "volume"
+            if policy or alias_of or mode != "volume":
                 conn.execute(
-                    "INSERT INTO series_settings(library_id, series, review_policy, alias_of, updated_at) "
-                    "VALUES(?,?,?,?,?) ON CONFLICT(library_id, series) DO UPDATE SET "
+                    "INSERT INTO series_settings(library_id, series, review_policy, "
+                    "alias_of, publication_mode, updated_at) VALUES(?,?,?,?,?,?) "
+                    "ON CONFLICT(library_id, series) DO UPDATE SET "
                     "review_policy=excluded.review_policy, updated_at=excluded.updated_at",
-                    (library_id, series, policy, alias_of, utcnow()),
+                    (library_id, series, policy, alias_of, mode, utcnow()),
                 )
             else:
                 conn.execute(
@@ -650,8 +653,8 @@ class Database:
     def set_series_publication_mode(
         self, library_id: str, series: str, mode: str | None
     ) -> None:
-        if mode not in {None, "", "volume", "chapter"}:
-            raise InputError("publication mode must be volume or chapter")
+        if mode not in {None, "", "volume", "chapter", "mixed"}:
+            raise InputError("publication mode must be volume, mixed or chapter")
         mode = "volume" if mode in {None, ""} else str(mode)
         with self.transaction() as conn:
             row = conn.execute(
@@ -669,20 +672,25 @@ class Database:
                 (library_id, series, review_policy, alias_of, mode, utcnow()),
             )
 
-    def chapter_first_series(self) -> set[str]:
+    def series_publication_modes(self) -> dict[str, str]:
         conn = self.connect()
         try:
             rows = conn.execute(
-                "SELECT DISTINCT series FROM series_settings "
-                "WHERE publication_mode='chapter'"
+                "SELECT series, publication_mode FROM series_settings "
+                "WHERE publication_mode IN ('volume', 'mixed', 'chapter')"
             ).fetchall()
-            return {str(row["series"]) for row in rows}
+            return {str(row["series"]): str(row["publication_mode"]) for row in rows}
         finally:
             conn.close()
 
+    def chapter_first_series(self) -> set[str]:
+        return {series for series, mode in self.series_publication_modes().items()
+                if mode == "chapter"}
+
     def get_series_publication_mode(self, library_id: str, series: str) -> str:
         setting = self.get_series_setting(library_id, series) or {}
-        return "chapter" if setting.get("publication_mode") == "chapter" else "volume"
+        mode = str(setting.get("publication_mode") or "volume")
+        return mode if mode in {"volume", "mixed", "chapter"} else "volume"
 
     def find_book_by_logical_id(self, logical_id: str) -> dict[str, Any] | None:
         conn = self.connect()
@@ -730,16 +738,19 @@ class Database:
             canonical = None
         with self.transaction() as conn:
             row = conn.execute(
-                "SELECT review_policy FROM series_settings WHERE library_id=? AND series=?",
+                "SELECT review_policy, publication_mode FROM series_settings "
+                "WHERE library_id=? AND series=?",
                 (library_id, alias),
             ).fetchone()
             policy = row["review_policy"] if row else None
-            if policy or canonical:
+            mode = str(row["publication_mode"]) if row else "volume"
+            if policy or canonical or mode != "volume":
                 conn.execute(
-                    "INSERT INTO series_settings(library_id, series, review_policy, alias_of, updated_at) "
-                    "VALUES(?,?,?,?,?) ON CONFLICT(library_id, series) DO UPDATE SET "
+                    "INSERT INTO series_settings(library_id, series, review_policy, "
+                    "alias_of, publication_mode, updated_at) VALUES(?,?,?,?,?,?) "
+                    "ON CONFLICT(library_id, series) DO UPDATE SET "
                     "alias_of=excluded.alias_of, updated_at=excluded.updated_at",
-                    (library_id, alias, policy, canonical, utcnow()),
+                    (library_id, alias, policy, canonical, mode, utcnow()),
                 )
             else:
                 conn.execute(

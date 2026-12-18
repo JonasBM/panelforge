@@ -114,3 +114,145 @@ def test_virtual_volume_reuses_cached_chapter_detection(env, monkeypatch):
     assert process_next(env.settings, env.db, "test")["state"] in {
         "completed", "completed_with_warnings"
     }
+
+
+def _add_source(env, relative, series, *, volume="", chapter="", title=""):
+    book_id, _, _ = env.db.upsert_book({
+        "library_id": env.settings.libraries[0].id,
+        "relative_path": relative,
+        "source_size": 10,
+        "source_mtime_ns": 10,
+        "source_sha256": __import__("hashlib").sha256(relative.encode()).hexdigest(),
+        "series": series,
+        "volume": volume,
+        "chapter": chapter,
+        "title": title or relative,
+        "direction": "rtl",
+        "page_count": 5,
+    })
+    return book_id
+
+
+def test_mixed_mode_keeps_volume_and_publishes_unassigned_chapters(env):
+    volume_id = _add_source(env, "Ongoing/Ongoing - Vol. 01.cbz", "Ongoing",
+                            volume="01", title="Ongoing Vol 01")
+    covered_id = _add_source(env, "Ongoing/Ongoing - Ch. 003.cbz", "Ongoing",
+                             volume="01", chapter="003", title="Ongoing Ch 003")
+    recent_a = _add_source(env, "Ongoing/Ongoing - Ch. 101.cbz", "Ongoing",
+                           chapter="101", title="Ongoing Ch 101")
+    recent_b = _add_source(env, "Ongoing/Ongoing - Ch. 102.cbz", "Ongoing",
+                           chapter="102", title="Ongoing Ch 102")
+    plan = build_plan(
+        env.settings, env.db,
+        publication_modes={"Ongoing": "mixed"},
+    )
+    volume = next(item for item in plan.items if item.kind == "volume")
+    assert volume.ready is True and volume.sources[0].book_id == volume_id
+    assert any(row["source"]["book_id"] == covered_id for row in plan.suppressed)
+    chapters = {
+        item.sources[0].book_id: item for item in plan.items
+        if item.kind == "chapter" and item.identity.series == "Ongoing"
+    }
+    assert set(chapters) == {recent_a, recent_b}
+    assert all(item.ready and not item.ambiguous for item in chapters.values())
+
+
+def test_mixed_mode_falls_back_to_chapters_when_virtual_volume_incomplete(env):
+    from panelforge.metadata.filenames import normalize_series_key
+    from panelforge.organization.mangarr import MangarrData
+
+    first = _add_source(env, "Ongoing/Ongoing - Vol. 41 - Ch. 401.cbz", "Ongoing",
+                        chapter="401", title="Ongoing Ch 401")
+    second = _add_source(env, "Ongoing/Ongoing - Vol. 41 - Ch. 402.cbz", "Ongoing",
+                         chapter="402", title="Ongoing Ch 402")
+    mangarr = MangarrData(
+        state="ok",
+        details={
+            normalize_series_key("Ongoing"): {
+                "id": 50,
+                "title": "Ongoing",
+                "total_volumes": 50,
+                "chapters": [
+                    {"number": 401, "volume": 41, "title": ""},
+                    {"number": 402, "volume": 41, "title": ""},
+                    {"number": 403, "volume": 41, "title": ""},
+                ],
+            }
+        },
+    )
+    plan = build_plan(
+        env.settings, env.db, mangarr_series=mangarr,
+        publication_modes={"Ongoing": "mixed"},
+    )
+    assert not any(item.kind == "virtual_volume" and item.identity.series == "Ongoing"
+                   for item in plan.items)
+    chapters = [item for item in plan.items
+                if item.kind == "chapter" and item.identity.series == "Ongoing"]
+    assert {item.sources[0].book_id for item in chapters} == {first, second}
+    assert all(item.ready for item in chapters)
+
+
+def test_mixed_mode_does_not_synthesize_virtual_volumes(env):
+    from panelforge.metadata.filenames import normalize_series_key
+    from panelforge.organization.mangarr import MangarrData
+
+    _add_source(env, "Complete/Complete - Ch. 001.cbz", "Complete",
+                chapter="001", title="Complete Ch 001")
+    _add_source(env, "Complete/Complete - Ch. 002.cbz", "Complete",
+                chapter="002", title="Complete Ch 002")
+    mangarr = MangarrData(
+        state="ok",
+        details={
+            normalize_series_key("Complete"): {
+                "id": 51,
+                "title": "Complete",
+                "total_volumes": 1,
+                "chapters": [
+                    {"number": 1, "volume": 1, "title": ""},
+                    {"number": 2, "volume": 1, "title": ""},
+                ],
+            }
+        },
+    )
+    plan = build_plan(
+        env.settings, env.db, mangarr_series=mangarr,
+        publication_modes={"Complete": "mixed"},
+    )
+    assert not any(item.kind == "virtual_volume" and item.identity.series == "Complete"
+                   for item in plan.items)
+    chapters = [item for item in plan.items
+                if item.kind == "chapter" and item.identity.series == "Complete"]
+    assert len(chapters) == 2 and all(item.ready for item in chapters)
+
+
+def test_series_publication_mode_mixed_persists(env):
+    env.db.set_series_publication_mode(env.settings.libraries[0].id, "Ongoing", "mixed")
+    assert env.db.get_series_publication_mode(
+        env.settings.libraries[0].id, "Ongoing"
+    ) == "mixed"
+    assert env.db.series_publication_modes()["Ongoing"] == "mixed"
+
+
+def test_series_settings_ui_persists_mixed_mode(env):
+    from fastapi.testclient import TestClient
+
+    from panelforge.service.api import create_app
+    from tests.service.auth_utils import login
+
+    _add_source(env, "One Piece/One Piece - Ch. 1202.cbz", "One Piece",
+                chapter="1202", title="One Piece Ch 1202")
+    with TestClient(create_app(env.settings, start_services=False)) as client:
+        login(client, env.settings)
+        response = client.post("/ui/series/settings", data={
+            "library_id": env.settings.libraries[0].id,
+            "series": "One Piece",
+            "publication_mode": "mixed",
+            "policy": "inherit",
+            "return_to": "/library/series/manga/One%20Piece?tab=settings",
+        }, follow_redirects=False)
+        assert response.status_code == 303
+        assert env.db.get_series_publication_mode(
+            env.settings.libraries[0].id, "One Piece"
+        ) == "mixed"
+        page = client.get("/library/series/manga/One%20Piece?tab=settings")
+        assert 'value="mixed" selected' in page.text

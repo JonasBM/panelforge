@@ -2011,7 +2011,7 @@ def create_app(
         mode = str(form.get("publication_mode") or "volume")
         return_to = safe_return(str(form.get("return_to") or ""),
                                 "/library")
-        if library_id and series and mode in {"volume", "chapter"}:
+        if library_id and series and mode in {"volume", "mixed", "chapter"}:
             db.set_series_publication_mode(library_id, series, mode)
         return redirect(request, return_to, "series+publication+mode+updated")
 
@@ -2024,7 +2024,7 @@ def create_app(
         policy = str(form.get("policy") or "inherit")
         return_to = safe_return(str(form.get("return_to") or ""), "/library")
         if library_id and series:
-            if mode in {"volume", "chapter"}:
+            if mode in {"volume", "mixed", "chapter"}:
                 db.set_series_publication_mode(library_id, series, mode)
             if policy == "inherit":
                 db.set_series_review_policy(library_id, series, None)

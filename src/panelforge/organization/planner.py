@@ -238,17 +238,39 @@ def _provider_total_volumes(detail: dict[str, Any] | None) -> int | None:
         return None
 
 
+def _standalone_chapter_item(series: str, chapter: _Entry,
+                              membership_status: str = "chapter") -> PlanItem:
+    return PlanItem(
+        identity=LogicalIdentity(
+            series=series, edition=chapter.edition, language=chapter.language,
+            publication_type=chapter.publication_type,
+            volume=chapter.source.volume, chapter=chapter.source.chapter,
+            chapter_kind=chapter.source.chapter_kind,
+        ),
+        kind="chapter", sources=[chapter.source],
+        title=chapter.source.title or f"{series} {chapter.source.chapter}",
+        direction=chapter.source.direction,
+        membership_status=membership_status,
+    )
+
+
 def build_plan(
     settings: ServiceSettings,
     db: Database,
     *,
     mangarr_series: MangarrData | None = None,
     chapter_first: set[str] | None = None,
+    publication_modes: dict[str, str] | None = None,
 ) -> Plan:
     """Build a read-only plan; no source or queue state is changed."""
     mangarr_data = mangarr_series or MangarrData()
     chapter_first = chapter_first or set()
     chapter_first_keys = {normalize_key(x) for x in chapter_first}
+    mode_keys = {
+        normalize_key(series): mode
+        for series, mode in (publication_modes or {}).items()
+        if mode in {"volume", "mixed", "chapter"}
+    }
     entries: list[_Entry] = []
     for library in settings.libraries:
         aliases = {
@@ -321,7 +343,11 @@ def build_plan(
 
     for group in groups.values():
         series = group[0].series
-        chapter_first_policy = normalize_key(series) in chapter_first_keys
+        series_mode = mode_keys.get(normalize_key(series))
+        if series_mode is None:
+            series_mode = "chapter" if normalize_key(series) in chapter_first_keys else "volume"
+        chapter_first_policy = series_mode == "chapter"
+        mixed_policy = series_mode == "mixed"
         mangarr_detail = None
         for entry in group:
             mangarr_detail = mangarr_data.for_external_ids(
@@ -424,20 +450,13 @@ def build_plan(
                     membership_status="special",
                 ))
             elif chapter_first_policy:
-                plan.items.append(PlanItem(
-                    identity=LogicalIdentity(
-                        series=series, edition=chapter.edition, language=chapter.language,
-                        publication_type=chapter.publication_type,
-                        volume=chapter.source.volume, chapter=chapter.source.chapter,
-                        chapter_kind=chapter.source.chapter_kind,
-                    ),
-                    kind="chapter", sources=[chapter.source],
-                    title=chapter.source.title or f"{series} {chapter.source.chapter}",
-                    direction=chapter.source.direction,
-                    membership_status="chapter_first",
+                plan.items.append(_standalone_chapter_item(
+                    series, chapter, membership_status="chapter_first"
                 ))
-            elif mapped:
+            elif mapped and not mixed_policy:
                 chapters_by_volume.setdefault(mapped, []).append(chapter)
+            elif mixed_policy:
+                plan.items.append(_standalone_chapter_item(series, chapter))
             else:
                 plan.items.append(PlanItem(
                     identity=LogicalIdentity(
@@ -522,8 +541,8 @@ def build_plan(
                     status = "incomplete"
             ready = status == "complete"
 
-            source_ids = [e.source.book_id for e in members]
             alternate_ids = {e.source.book_id for e in alternates}
+            source_ids = [e.source.book_id for e in members]
             for entry in members:
                 if entry.source.book_id in alternate_ids:
                     plan.suppressed.append({

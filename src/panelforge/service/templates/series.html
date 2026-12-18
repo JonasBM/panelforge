@@ -10,7 +10,7 @@
     <p class="eyebrow">{{ library_id }}</p>
     <h1 class="long-title">{{ series }}</h1>
     <div class="badge-row">
-      {{ badge('info' if mode == 'chapter' else 'muted', 'chapter-first' if mode == 'chapter' else 'volume-first') }}
+      {{ badge('info' if mode == 'chapter' else 'warn' if mode == 'mixed' else 'muted', 'chapter-first' if mode == 'chapter' else 'mixed' if mode == 'mixed' else 'volume-first') }}
       {{ badge('muted', counts.publications ~ ' publications') }}
       {{ badge('ok', counts.ready ~ ' ready') }}
       {% if counts.blocking %}{{ badge('warn', counts.blocking ~ ' review required') }}{% endif %}
@@ -232,7 +232,7 @@
 <div class="row">
   <div class="panel">
     <h2>Publication organization</h2>
-    <p class="muted">Volume-first prefers a complete volume archive and suppresses overlapping chapters. Chapter-first publishes each chapter as its own publication. The choice is saved for this series and used by planning and automation.</p>
+    <p class="muted">Volume-first prefers volume archives and virtual volumes and blocks chapters that cannot be assigned to a volume. Mixed selects physical volume archives and publishes every remaining chapter standalone, which suits ongoing series with uncollected recent chapters; it does not synthesize virtual volumes. Chapter-first publishes every chapter standalone and does not select volume archives. The choice is saved for this series and used by planning and automation.</p>
     <form method="post" action="/ui/series/settings" class="stack">
       <input type="hidden" name="_csrf" value="{{ csrf_token }}">
       <input type="hidden" name="library_id" value="{{ library_id }}">
@@ -240,8 +240,9 @@
       <input type="hidden" name="return_to" value="{{ current_url }}">
       <label>Publication mode
         <select name="publication_mode">
-          <option value="volume" {{ 'selected' if mode == 'volume' else '' }}>Volume-first (prefer complete volumes)</option>
-          <option value="chapter" {{ 'selected' if mode == 'chapter' else '' }}>Chapter-first (publish each chapter)</option>
+          <option value="volume" {{ 'selected' if mode == 'volume' else '' }}>Volume-first (strict volumes; unassigned chapters blocked)</option>
+          <option value="mixed" {{ 'selected' if mode == 'mixed' else '' }}>Mixed (physical volumes + standalone chapters)</option>
+          <option value="chapter" {{ 'selected' if mode == 'chapter' else '' }}>Chapter-first (publish each chapter; ignore volume archives)</option>
         </select>
       </label>
       <label>Review policy
