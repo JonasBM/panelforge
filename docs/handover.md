@@ -4,6 +4,13 @@ Date: 2026-12-05. Repository: `https://github.com/JonasBM/panelforge`.
 
 ## 1. Bottom line
 
+- **RC19 mixed chapter mode (2026-12-06):** per-series Volume-first, Mixed
+  (physical volumes + standalone chapters, no virtual volumes) and
+  Chapter-first modes. Mixed unblocks ongoing uncollected chapters without
+  dropping existing physical volumes. Series-mode persistence bug fixed.
+  Published as `v0.1.0-rc.19` (GHCR digest
+  `sha256:1b26723b7a6243d6dbef94f7453712514d130d300f221a81ca029fc19388aa83`).
+  See `docs/release-0.1.0-rc.19.md`.
 - **RC18 CWA catalog correction (2026-12-06):** adapter `1.0.2` uses shared
   immutable identity validation and corrects only authoritative series/index
   after CWA metadata enrichment, preserving enriched title/author/provider IDs

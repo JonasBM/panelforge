@@ -14,6 +14,16 @@ page per panel.
 
 ## Current phase (2026-12-02)
 
+- **RC19 mixed chapter mode (2026-12-06):** per-series publication modes are
+  now Volume-first (strict), Mixed (physical volume archives plus standalone
+  chapters, no synthetic virtual volumes) and Chapter-first. Mixed makes
+  uncollected recent chapters and chapters from incomplete volumes queueable
+  while preserving physical volumes; saving review policy `inherit` or
+  removing an alias no longer deletes the selected mode. Verified on built and
+  published images with One Piece Vol. 01 + Ch. 1202. Published as
+  `v0.1.0-rc.19` (GHCR digest
+  `sha256:1b26723b7a6243d6dbef94f7453712514d130d300f221a81ca029fc19388aa83`).
+  See `docs/release-0.1.0-rc.19.md`.
 - **RC18 CWA catalog correction (2026-12-06):** adapter `1.0.2` validates unique
   logical identity, immutable identifiers and KFX checksum, then corrects only
   authoritative series/index through supported `calibredb set_metadata` when

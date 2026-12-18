@@ -1,7 +1,15 @@
 # PanelForge v0.1.0-rc.19 — Mixed volume/chapter publication mode
 
-Project version: `0.1.0rc19`. Status: **release candidate prepared; acceptance
-in progress.**
+Project version: `0.1.0rc19`. Status: **published as a GitHub pre-release and
+public GHCR image.**
+
+| Field | Value |
+|---|---|
+| Release | `https://github.com/JonasBM/panelforge/releases/tag/v0.1.0-rc.19` |
+| Source commit | `2a438a0` |
+| Version image | `ghcr.io/jonasbm/panelforge:v0.1.0-rc.19` |
+| Latest image | `ghcr.io/jonasbm/panelforge:latest` (same digest) |
+| Published digest | `sha256:1b26723b7a6243d6dbef94f7453712514d130d300f221a81ca029fc19388aa83` |
 
 This release fixes ongoing-series chapter processing without changing detection,
 KFX/KDF structure, Guided View geometry, metadata enrichment, CWA adapter
@@ -46,8 +54,10 @@ Chapter-first or a future mixed mode could silently revert to Volume-first.
   - no synthetic virtual volumes in Mixed mode;
   - persistence of Mixed mode through the series settings form;
   - preservation of publication mode when clearing review policy.
-- Built-image browser/UI verification and published-image checks are recorded
-  after acceptance.
+- Built and published image UI verification: One Piece fixture with
+  `Vol. 01` and `Ch. 1202`; saving Mixed through the series settings form kept
+  mode despite `review policy: inherit`; both volume and unassigned chapter
+  rendered Ready and queueable.
 
 ## Assets / compatibility
 
